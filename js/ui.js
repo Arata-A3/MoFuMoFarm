@@ -495,8 +495,9 @@ function renderSettings() {
     <div class="dlg-body">
         <h3 class="sub">明るさ</h3>
         <div class="seg">${[['auto', 'monitor', '端末に合わせる'], ['light', 'sun', 'ライト'], ['dark', 'moon', 'ダーク']].map(([v, ic, label]) => `<button class="${t === v ? 'sel' : ''}" data-act="theme" data-id="${v}" aria-pressed="${t === v}">${icon(ic)}<span>${label}</span></button>`).join('')}</div>
+        ${syncSection()}
         <h3 class="sub">保存</h3>
-        <p class="muted">自動で保存し、予備も残しています。ブラウザのデータを消すときや、別の端末で続けるときは書き出してください。</p>
+        <p class="muted">自動で保存し、予備も残しています。ブラウザのデータを消すときは書き出してください。</p>
         <div class="btn-col">
             <button class="btn" data-act="export">${icon('download')}<span>ファイルに書き出す</span></button>
             <button class="btn" data-act="copycode">${icon('copy')}<span>セーブコードをコピー</span></button>
@@ -508,6 +509,75 @@ function renderSettings() {
         <button class="btn danger" data-act="reset">${icon('trash')}<span>すべて消して最初から遊ぶ</span></button>
     </div>`;
     morph($('settingsDialog'), html);
+}
+
+// ---------- 端末どうしの同期 ----------
+let syncQr = false;
+const SYNC_TEXT = { ok: 'ほかの端末とそろっています', busy: 'やりとりしています', error: 'つながりません。あとでもう一度送ります', auth: '合言葉が違います。つなぎ直してください', off: '' };
+function syncSection() {
+    if (!Sync.enabled()) {
+        return `<h3 class="sub">スマホと PC で続ける</h3>
+        <p class="muted">合言葉を入れると、ほかの端末と同じ記録で遊べます。つなぐためのリンクをそのまま貼っても入ります。</p>
+        <div class="sync-row"><input id="syncKey" type="password" autocomplete="off" placeholder="合言葉"><button class="btn primary" data-act="syncconnect">${icon('cloud')}<span>つなぐ</span></button></div>`;
+    }
+    const st = Sync.status;
+    let qr = '';
+    if (syncQr) {
+        try {
+            const q = qrcode(0, 'M');
+            q.addData(Sync.link());
+            q.make();
+            qr = `<div class="qr">${q.createSvgTag({ cellSize: 5, margin: 3, scalable: true })}</div>
+            <p class="muted">ほかの端末のカメラで読み取ると、その端末もつながります。このリンクを知っている人は記録を書き換えられるので、人に見せないでください。</p>
+            <button class="btn" data-act="synccopy">${icon('copy')}<span>リンクをコピー</span></button>`;
+        } catch (e) { qr = ''; }
+    }
+    return `<h3 class="sub">スマホと PC で続ける</h3>
+        <p class="sync-st ${st}">${icon(st === 'error' || st === 'auth' ? 'cloudOff' : 'cloud')}<span>${SYNC_TEXT[st] || SYNC_TEXT.ok}</span></p>
+        <div class="btn-col">
+            <button class="btn" data-act="syncnow">${icon('refresh')}<span>いますぐそろえる</span></button>
+            <button class="btn" data-act="syncqr">${icon('qr')}<span>${syncQr ? 'QR コードを閉じる' : 'ほかの端末をつなぐ'}</span></button>
+            ${qr}
+            <button class="btn" data-act="syncoff">${icon('close')}<span>同期をやめる</span></button>
+        </div>`;
+}
+
+async function syncConnect(key) {
+    key = Sync.extractKey(key || '');
+    if (!key) { const el = $('syncKey'); if (el) el.focus(); return; }
+    try {
+        if (await Sync.connect(key)) toast('ほかの端末とつなぎました', 'good');
+    } catch (e) {
+        toast(e.status === 401 ? '合言葉が違います' : 'つながりませんでした', 'bad');
+    }
+    if ($('settingsDialog').open) renderSettings();
+}
+
+// どちらの記録で続けるか選ぶ画面
+let syncPick = null;
+function showSyncChoice({ local, remote, first }, done) {
+    syncPick = done;
+    const when = (t) => { if (!t) return ''; const d = new Date(t); return `${d.getMonth() + 1}月${d.getDate()}日 ${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`; };
+    const card = (s, title, act, label) => `<div class="card pick">
+        <h3>${title}</h3>
+        ${s ? `<p class="pick-sum"><span>合計 Lv ${fmt(s.total)}</span>${coins(s.coins)}</p><p class="muted">${when(s.at)} に保存</p>` : '<p class="muted">読めませんでした</p>'}
+        <button class="btn ${act === 'remote' ? 'primary' : ''}" data-act="pick" data-id="${act}">${label}</button>
+    </div>`;
+    const html = `<div class="dlg-head"><h2>${first ? 'つないだ先に記録があります' : 'どちらの記録で続けますか'}</h2></div>
+    <div class="dlg-body">
+        <p>${first ? 'この端末とつないだ先で、別々の記録があります。' : 'この端末と、ほかの端末で別々に進んでいました。'}選ばなかった方の記録は消えます。</p>
+        ${card(remote, first ? 'つないだ先の記録' : 'ほかの端末の記録', 'remote', 'こちらで続ける')}
+        ${card(local, 'この端末の記録', 'local', 'こちらで続ける')}
+        ${first ? '<div class="dlg-foot"><button class="btn" data-act="pick" data-id="">やめる</button></div>' : ''}
+    </div>`;
+    morph($('syncDialog'), html);
+    openDialog($('syncDialog'));
+}
+function endSyncChoice(pick) {
+    const fn = syncPick;
+    syncPick = null;
+    if ($('syncDialog').open) $('syncDialog').close();
+    if (fn) fn(pick);
 }
 
 function downloadSave() {
@@ -531,6 +601,7 @@ function importRaw(text) {
         state = mergeState(JSON.parse(raw));
         state.lastTick = Date.now();
         saveGame();
+        Sync.touch();
         applyTheme();
         renderAll();
         renderSettings();
@@ -609,6 +680,7 @@ function onAct(btn) {
         toast(`${esc(TOOLS.find((t) => t.skill === id).name)}を強くした`, 'good');
     }
     saveGame();
+    Sync.touch();
     renderAll();
 }
 
@@ -619,10 +691,25 @@ function onDialogAct(btn, dialog) {
         const g = sellItem(itemDialogId, Number(btn.dataset.n));
         if (g) toast(`${fmt(g)} コインで売った`);
         saveGame();
+        Sync.touch();
         if (have(itemDialogId) <= 0) dialog.close(); else renderItemDialog();
         renderAll();
     }
-    if (act === 'theme') { state.settings.theme = btn.dataset.id; applyTheme(); saveGame(); renderSettings(); }
+    if (act === 'theme') { state.settings.theme = btn.dataset.id; applyTheme(); saveGame(); Sync.touch(); renderSettings(); }
+    if (act === 'pick') endSyncChoice(btn.dataset.id || null);
+    if (act === 'syncconnect') { btn.disabled = true; syncConnect($('syncKey') && $('syncKey').value); }
+    if (act === 'syncnow') Sync.pull();
+    if (act === 'syncqr') { syncQr = !syncQr; renderSettings(); }
+    if (act === 'synccopy') {
+        (navigator.clipboard ? navigator.clipboard.writeText(Sync.link()) : Promise.reject()).then(() => toast('リンクをコピーしました'), () => toast('コピーできませんでした', 'bad'));
+    }
+    if (act === 'syncoff') {
+        if (!confirm('同期をやめて、この端末の中だけで遊びます。よろしいですか？')) return;
+        Sync.disconnect();
+        syncQr = false;
+        renderSettings();
+        toast('同期をやめました');
+    }
     if (act === 'export') downloadSave();
     if (act === 'copycode') {
         const code = SaveStore.toCode(serialize());
@@ -639,7 +726,7 @@ function onDialogAct(btn, dialog) {
 // ---------- 時間を進める ----------
 let lastViewAt = 0;
 function tick() {
-    if (!state || resetting) return;
+    if (!state || resetting || Sync.holding) return;
     const now = Date.now();
     const dt = (now - state.lastTick) / 1000;
     state.lastTick = now;
@@ -669,6 +756,7 @@ function tick() {
 function onBoost() {
     const log = boost();
     if (!log) return;
+    Sync.touch();
     const w = $('work');
     w.classList.remove('bump'); void w.offsetWidth; w.classList.add('bump');
     showLog(log);
@@ -710,7 +798,7 @@ function bindEvents() {
         if (e.target && (e.target.tagName === 'TEXTAREA' || e.target.tagName === 'INPUT')) return;
         e.preventDefault();
     });
-    ['itemDialog', 'awayDialog', 'settingsDialog'].forEach((id) => {
+    ['itemDialog', 'awayDialog', 'settingsDialog', 'syncDialog'].forEach((id) => {
         const d = $(id);
         setupDialog(d);
         d.addEventListener('click', (e) => {
@@ -719,6 +807,8 @@ function bindEvents() {
         });
     });
     $('settingsBtn').addEventListener('click', () => { renderSettings(); openDialog($('settingsDialog')); });
+    $('syncDialog').addEventListener('close', () => endSyncChoice(null));
+    $('settingsDialog').addEventListener('close', () => { syncQr = false; });
     $('fileInput').addEventListener('change', async (e) => {
         const f = e.target.files[0];
         e.target.value = '';
@@ -736,19 +826,28 @@ async function boot() {
     const r = await loadGame();
     applyTheme();
     bindEvents();
+    // 同期しているときは、先にほかの端末の続きを読む
+    const linkKey = Sync.takeLinkKey();
+    if (Sync.enabled()) await Sync.pull();
     // 閉じていた間の分を進める
     let log = null;
-    if (r.awaySec > 3) { log = advance(r.awaySec); state.lastTick = Date.now(); }
+    const awaySec = Math.max(0, (Date.now() - state.lastTick) / 1000);
+    if (awaySec > 3) { log = advance(awaySec); state.lastTick = Date.now(); }
     if (!state.orders.length && state.orderTimer > 20 && state.stats.actions === 0) state.orderTimer = 20;
     ensureDaily();
     ensureFestival();
     renderAll();
     if (r.source === 'idb' || r.source === 'backup') toast('予備から戻しました');
     if (r.corrupt && r.source === 'none') toast('セーブが読めなかったので、最初から始めます', 'bad');
-    if (log && r.awaySec >= AWAY_REPORT_SEC) showAway(r.awaySec, log);
+    if (log && awaySec >= AWAY_REPORT_SEC) showAway(awaySec, log);
     else if (r.prevVersion && r.prevVersion !== APP_VERSION) toast(`v${APP_VERSION} に更新しました`);
     saveGame();
     SaveStore.requestPersist();
+    Sync.start();
+    if (linkKey) {
+        if (Sync.enabled()) toast('この端末はもうつながっています');
+        else syncConnect(linkKey);
+    }
     if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => { });
     window.__mfReady = true;
 }
