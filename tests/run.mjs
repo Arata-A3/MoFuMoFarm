@@ -88,6 +88,8 @@ async function open({ width = 390, height = 844, hash = '', fresh = true, preset
     const blank = waitEvent('Page.loadEventFired');
     await send('Page.navigate', { url: 'about:blank' });
     await blank;
+    // 閉じる直前の IndexedDB への書き込みが後から届くことがあるので、少し待ってから消す
+    if (fresh) await new Promise((r) => setTimeout(r, 250));
     if (fresh) await send('Storage.clearDataForOrigin', { origin: ORIGIN, storageTypes: 'local_storage,indexeddb' });
     let scriptId = null;
     if (preset) scriptId = (await send('Page.addScriptToEvaluateOnNewDocument', { source: `if (location.pathname.endsWith('index.html')) { ${preset} }` })).result.identifier;
