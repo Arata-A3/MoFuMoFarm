@@ -167,12 +167,14 @@ test('閉じている間: 2 時間ぶん進み、おかえりの画面が出る'
     await open();
     const save = await run(`
         state.current = { id: 'g_cotton', progress: 0 }; state.lastTick = Date.now();
+        state.mastery.g_cotton = 1e6; // 熟練を最後まで上げて、速さを一定にする
         return serialize();
     `);
     const old = JSON.parse(save); old.lastTick = Date.now() - 2 * 3600 * 1000;
     await open({ preset: `localStorage.setItem('mofumofarm_save', ${JSON.stringify(JSON.stringify(old))});` });
     await run(`
-        ok(have('cotton') >= 2390 && have('cotton') <= 2405, '2 時間で約 2400: ' + have('cotton'));
+        const want = 7200 / actionTime(ACTION_BY_ID.g_cotton);
+        ok(Math.abs(state.stats.actions - want) <= 8, '2 時間ぶん: ' + state.stats.actions + ' / ' + want);
         ok($('awayDialog').open, 'おかえりの画面');
         ok(state.orders.length >= 1, '依頼が届いている');
         ok(skillLevel('gather') > 10, 'レベルが上がる');
@@ -181,10 +183,10 @@ test('閉じている間: 2 時間ぶん進み、おかえりの画面が出る'
 
 test('閉じている間: 上限の 12 時間を超えた分は進まない', async () => {
     await open();
-    const save = await run(`state.current = { id: 'g_cotton', progress: 0 }; return serialize();`);
+    const save = await run(`state.current = { id: 'g_cotton', progress: 0 }; state.mastery.g_cotton = 1e6; return serialize();`);
     const old = JSON.parse(save); old.lastTick = Date.now() - 30 * 3600 * 1000;
     await open({ preset: `localStorage.setItem('mofumofarm_save', ${JSON.stringify(JSON.stringify(old))});` });
-    await run(`eq(have('cotton'), Math.floor(OFFLINE_CAP / 3), '12 時間ぶん');`);
+    await run(`const want = OFFLINE_CAP / actionTime(ACTION_BY_ID.g_cotton); ok(Math.abs(state.stats.actions - want) <= 1, '12 時間ぶん: ' + state.stats.actions + ' / ' + want); ok(have('cotton') >= state.stats.actions, '綿花が増えている: ' + have('cotton'));`);
 });
 
 test('依頼: 届けるとコイン・評判・経験が入る', async () => {
@@ -241,6 +243,91 @@ test('道具: コインで強くすると速くなる', async () => {
         ok(actionTime(a) < a.time, '速くなる');
         state.coins = 1e9; ok(buyTool('gather'), '2 段目は Lv が要る');
         state.skills.gather.xp = XP_TOTAL[toolNeedLevel(1)]; eq(buyTool('gather'), null, 'Lv を満たせば買える');
+    `);
+});
+
+test('熟練: くり返すと段が上がり、その作業だけ速くなる', async () => {
+    await open();
+    await run(`
+        const a = ACTION_BY_ID.g_cotton, t0 = actionTime(a), b0 = actionTime(ACTION_BY_ID.g_berry);
+        const log = newLog();
+        for (let i = 0; i < MASTERY_STEPS[0]; i++) completeOnce(a, log);
+        eq(masteryLevel('g_cotton'), 1, '段'); eq(log.mastery.length, 1, '上がった記録');
+        ok(actionTime(a) < t0, '速くなる'); eq(actionTime(ACTION_BY_ID.g_berry), b0, 'ほかの作業は変わらない');
+        selectTab('work'); ok(document.querySelector('[data-key="a-g_cotton"] .mastery'), '作業の行に出る');
+    `);
+});
+
+test('日課: 進めると受け取れ、3 つ終えるとおまけ、日が替わると入れ替わる', async () => {
+    await open();
+    await run(`
+        ensureDaily();
+        const d = state.daily; eq(d.tasks.length, 3, '3 つ'); eq(d.day, dayKey(), '今日');
+        eq(claimDaily(0), null, 'まだ受け取れない');
+        d.tasks.forEach((t) => { if (t.type === 'make') state.stats.made[t.item] = t.base + t.need; if (t.type === 'xp') state.skills[t.skill].xp = t.base + t.need; if (t.type === 'orders') state.stats.ordersDone = t.base + t.need; });
+        selectTab('orders');
+        const btns = document.querySelectorAll('[data-act=daily]'); eq(btns.length, 3, 'ボタン');
+        btns.forEach((b) => b.click());
+        ok(d.tasks.every((t) => t.claimed), '受け取った'); ok(state.coins > 0, 'コイン');
+        document.querySelector('[data-act=dailybonus]').click();
+        ok(d.bonus, 'おまけ'); eq(state.streak, 1, '1 日目'); eq(state.streakDay, dayKey(), '日付');
+        state.streakDay = prevDayKey(); d.bonus = false; claimDailyBonus(); eq(state.streak, 2, '続けると 2 日目');
+        d.day = '2000-01-01'; ensureDaily(); eq(state.daily.day, dayKey(), '入れ替わる'); ok(state.daily.tasks.every((t) => !t.claimed), '新しい');
+    `);
+});
+
+test('村づくり: 品とコインを納めて建てると効き、祭りが開ける', async () => {
+    await open();
+    await run(`
+        const b = BUILDINGS[0];
+        state.skills.gather.xp = XP_TOTAL[b.total]; ok(totalLevel() >= b.total, 'レベル');
+        selectTab('village');
+        ok(!document.querySelector('[data-act=festival]'), 'まだ祭りはない');
+        const t0 = actionTime(ACTION_BY_ID.g_cotton);
+        Object.entries(b.need).forEach(([id, n]) => give(id, n + 5)); renderAll();
+        Object.keys(b.need).forEach((id) => document.querySelector('[data-act=givebuild][data-item=' + id + ']').click());
+        Object.entries(b.need).forEach(([id, n]) => eq(have(id), 5, id + ' を納めた'));
+        eq(build(b.id), 'コインが足りません', 'コイン不足');
+        state.coins = b.coins; renderAll();
+        document.querySelector('[data-act=build][data-id=' + b.id + ']').click();
+        ok(state.built[b.id], '建った'); eq(state.coins, 0, '払った');
+        ok(actionTime(ACTION_BY_ID.g_cotton) < t0, '効き目');
+        ok(state.festival, '祭りができた');
+        const f = state.festival;
+        Object.entries(f.need).forEach(([id, n]) => { give(id, n); giveToFestival(id); });
+        const before = actionTime(ACTION_BY_ID.g_cotton);
+        renderAll(); document.querySelector('[data-act=festival]').click();
+        eq(state.festivals, 1, '1 回'); ok(state.coins >= f.reward, '報酬'); ok(actionTime(ACTION_BY_ID.g_cotton) < before, '速くなる');
+        eq(state.festival.n, 2, '次の祭り');
+    `);
+});
+
+test('目標: 届いたら受け取れ、二度は受け取れない', async () => {
+    await open();
+    await run(`
+        const g = GOALS.find((x) => x.id === 'orders10');
+        eq(claimGoal(g.id), null, 'まだ');
+        state.stats.ordersDone = 10; selectTab('record');
+        ok($('goalsBadge').hidden === false, '印が出る');
+        document.querySelector('[data-act=goal][data-id=orders10]').click();
+        ok(state.goals.orders10, '受け取った'); eq(state.coins, g.reward, 'コイン');
+        eq(claimGoal(g.id), null, '二度目はない');
+        eq(new Set(GOALS.map((x) => x.id)).size, GOALS.length, 'id が重ならない');
+    `);
+});
+
+test('保存: 新しい仕組みも開き直して残る', async () => {
+    await open();
+    await run(`
+        state.mastery.g_cotton = 77; state.built.well = true; state.festivals = 3; state.goals.orders10 = true;
+        state.building.mill = { cottonthread: 4, cotton: 9 }; ensureDaily(); state.daily.tasks[0].claimed = true; state.streak = 4; state.streakDay = dayKey();
+        saveGame();
+    `);
+    await open({ fresh: false });
+    await run(`
+        eq(state.mastery.g_cotton, 77, '熟練'); ok(state.built.well, '建物'); eq(state.festivals, 3, '祭り'); ok(state.goals.orders10, '目標');
+        eq(state.building.mill.cottonthread, 4, '途中の品'); eq(state.building.mill.cotton, undefined, '要らない品は捨てる');
+        ok(state.daily.tasks[0].claimed, '日課'); eq(state.streak, 4, '続けた日数');
     `);
 });
 
@@ -319,10 +406,11 @@ for (const [w, h] of [[320, 640], [360, 640], [390, 844], [844, 390], [1366, 768
         await run(`
             state.coins = 123456789; state.rep = 999; give('cotton', 99999); give('mitten', 5);
             state.orders = [makeOrder(), makeOrder(), makeOrder()];
+            state.skills.gather.xp = XP_TOTAL[40]; state.built.well = true; state.stats.ordersDone = 12; state.mastery.g_cotton = 5000; ensureFestival();
             startAction('g_cotton'); renderAll();
             const base = JSON.stringify(rect($('view')));
             const tabBase = JSON.stringify(rect(document.querySelector('.tabs')));
-            for (const t of ['work', 'bag', 'orders', 'tools', 'record']) {
+            for (const t of ['work', 'bag', 'orders', 'village', 'tools', 'record']) {
                 selectTab(t); noOverflow(t);
                 eq(JSON.stringify(rect($('view'))), base, t + ' の中身の枠');
                 eq(JSON.stringify(rect(document.querySelector('.tabs'))), tabBase, t + ' のタブ');
@@ -347,7 +435,7 @@ test('文字: 絵文字と括弧の補足がない', async () => {
         // 画面に出る文（data.js の文字列と、いま見えている文字）に括弧がないか
         const data = texts[2].match(/'[^'\\n]*'/g).join('');
         const screen = [];
-        for (const t of ['work', 'bag', 'orders', 'tools', 'record']) { selectTab(t); screen.push(document.body.innerText); }
+        for (const t of ['work', 'bag', 'orders', 'village', 'tools', 'record']) { selectTab(t); screen.push(document.body.innerText); }
         const bad = (data + screen.join('')).match(/.{0,8}[（(].{0,8}/g) || [];
         ok(!bad.length, '括弧: ' + bad.join(' / '));
     `);
@@ -363,14 +451,16 @@ if (process.env.SHOTS) {
         ['cotton','berry','fluff','yellowflower','cattail','cottonthread','fluffthread','redthread','cottoncloth','redcloth','mitten','redscarf','pouch','pillow'].forEach((id, i) => give(id, 3 + i * 7));
         state.coins = 1234; state.rep = 42; state.story = 8; state.tools.gather = 2; state.tools.spin = 1;
         state.orders = [makeOrder(), makeOrder(), makeOrder()]; state.orders[0].item = 'cotton'; state.orders[0].qty = 3;
+        state.built.well = true; state.building.mill = { cottonthread: 12 }; state.festivals = 2; state.mastery.g_cotton = 420; state.stats.ordersDone = 12; ensureFestival(); ensureDaily();
+        state.daily.tasks[0].claimed = true; state.stats.ordersDone = state.daily.tasks[2].base + 1;
         startAction('g_cotton'); state.current.progress = 1.2; renderAll();`;
     test('撮影', async () => {
         for (const [w, h, tag] of [[390, 844, 'phone'], [320, 640, 'small'], [1366, 768, 'pc'], [844, 390, 'land']]) {
             for (const theme of ['light', 'dark']) {
                 await open({ width: w, height: h });
                 await run(fill + `state.settings.theme = '${theme}'; applyTheme(); renderAll();`);
-                for (const t of ['work', 'bag', 'orders', 'tools', 'record']) {
-                    if (tag !== 'phone' && t !== 'work' && t !== 'orders') continue;
+                for (const t of ['work', 'bag', 'orders', 'village', 'tools', 'record']) {
+                    if (tag !== 'phone' && !['work', 'orders', 'village'].includes(t)) continue;
                     if (theme === 'dark' && tag !== 'phone') continue;
                     await run(`selectTab('${t}');`); await sleep(150); await shot(`${tag}-${theme}-${t}`);
                 }

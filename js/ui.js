@@ -138,7 +138,7 @@ function actionRow(a) {
         ${itemArt(outId)}
         <div class="act-body">
             <div class="act-head"><b>${esc(it.name)}</b><span class="muted">持っている数 ${fmt(have(outId))}</span></div>
-            <div class="act-info"><span>${icon('clock')}${fmtSec(actionTime(a))}</span><span>経験 ${a.xp}</span><span>${coins(it.value)}</span></div>
+            <div class="act-info"><span>${icon('clock')}${fmtSec(actionTime(a))}</span><span>経験 ${actionXp(a)}</span><span>${coins(sellPrice(outId))}</span>${masteryLevel(a.id) ? `<span class="mastery">${icon('star')}熟練 ${masteryLevel(a.id)}</span>` : ''}</div>
             ${ins.length ? `<div class="act-in">${ins.map(([id, n]) => itemChip(id, n, have(id))).join('')}</div>` : ''}
         </div>
         <span class="act-state">${running ? `${icon('sparkle')}<span>作業中</span>` : icon('play')}</span>
@@ -195,8 +195,39 @@ function goalText(g) {
     return `掲示板の依頼を ${g.n} 件こなす`;
 }
 
+function dailyText(t) {
+    if (t.type === 'make') return `${ITEM_BY_ID[t.item].name}を ${fmt(t.need)} つ作る`;
+    if (t.type === 'xp') return `${SKILL_BY_ID[t.skill].name}の経験を ${fmt(t.need)} 得る`;
+    return `掲示板の依頼を ${t.need} 件こなす`;
+}
+
+function renderDaily() {
+    ensureDaily();
+    const d = state.daily;
+    const streak = streakNow();
+    let html = `<div class="view-head"><h2>${icon('calendar')}今日の日課</h2><span class="muted">${streak ? `${streak} 日続けています` : '毎日入れ替わります'}</span></div><div class="card daily">`;
+    html += d.tasks.map((t, i) => {
+        const st = dailyStatus(t);
+        const ic = t.type === 'make' ? itemArt(t.item, 'sm') : icon(t.type === 'xp' ? SKILL_BY_ID[t.skill].icon : 'scroll');
+        return `<div class="row-task ${t.claimed ? 'done' : ''}" data-key="d-${d.day}-${i}">
+            <div class="goal">${ic}<span>${esc(dailyText(t))}</span><b>${fmt(st.now)} / ${fmt(t.need)}</b></div>
+            ${bar(st.now / t.need, 'thin')}
+            <div class="card-foot"><span class="reward">${coins(t.reward)}<span>評判 +1</span></span>
+            ${t.claimed ? `<span class="got">${icon('check')}受け取った</span>` : `<button class="btn primary sm" data-act="daily" data-id="${i}" ${st.ready ? '' : 'disabled'}>受け取る</button>`}</div>
+        </div>`;
+    }).join('');
+    const all = d.tasks.every((t) => t.claimed);
+    const nextStreak = state.streakDay === prevDayKey() || state.streakDay === dayKey() ? state.streak + 1 : 1;
+    html += `<div class="row-task bonus ${d.bonus ? 'done' : ''}">
+        <div class="goal">${icon('gift')}<span>3 つとも終えたおまけ</span></div>
+        <div class="card-foot"><span class="reward">${coins(dailyBonusCoins(d.bonus ? state.streak : nextStreak))}<span>評判 +2</span><span>続けるほど増えます</span></span>
+        ${d.bonus ? `<span class="got">${icon('check')}受け取った</span>` : `<button class="btn primary sm" data-act="dailybonus" ${all ? '' : 'disabled'}>受け取る</button>`}</div>
+    </div></div>`;
+    return html;
+}
+
 function renderOrdersView() {
-    let html = '';
+    let html = renderDaily();
     const st = storyStatus();
     html += `<div class="view-head"><h2>${icon('scroll')}村の頼みごと</h2><span class="muted">${Math.min(state.story + 1, STORY.length)} / ${STORY.length}</span></div>`;
     if (st) {
@@ -233,6 +264,66 @@ function renderOrdersView() {
     return html;
 }
 
+// ---------- 村 ----------
+function bonusText(b) {
+    const x = b.bonus;
+    if (x.type === 'speed') return x.skill ? `${SKILL_BY_ID[x.skill].name}の作業が ${Math.round(x.v * 100)}% 速い` : `すべての作業が ${Math.round(x.v * 100)}% 速い`;
+    if (x.type === 'slot') return `掲示板の依頼の枠が ${x.v} つ増える`;
+    if (x.type === 'sell') return `売値が ${Math.round(x.v * 100)}% 上がる`;
+    if (x.type === 'xp') return `経験が ${Math.round(x.v * 100)}% 増える`;
+    if (x.type === 'offline') return `閉じている間に進む時間が ${x.v / 3600} 時間のびる`;
+    if (x.type === 'reward') return `依頼のコインが ${Math.round(x.v * 100)}% 増える`;
+    return '';
+}
+
+// 納める品の 1 行
+function giveRow(act, key, r) {
+    const n = have(r.id), done = r.given >= r.need;
+    return `<div class="give ${done ? 'done' : ''}">${itemArt(r.id, 'sm')}<span class="give-name">${esc(ITEM_BY_ID[r.id].name)}</span>
+        <span class="give-n"><span><b>${fmt(r.given)}</b> / ${fmt(r.need)}</span><small>持っている数 ${fmt(n)}</small></span>
+        ${done ? `<span class="got">${icon('check')}</span>` : `<button class="btn sm" data-act="${act}" data-id="${key}" data-item="${r.id}" ${n > 0 ? '' : 'disabled'}>納める</button>`}</div>`;
+}
+
+function renderVillageView() {
+    let html = `<div class="view-head"><h2>${icon('house')}村づくり</h2><span class="muted">${builtCount()} / ${BUILDINGS.length}</span></div>`;
+    html += `<p class="muted lead">品とコインを納めて建てると、ずっと効き目が続きます。</p>`;
+    let shownLocked = false;
+    BUILDINGS.forEach((b) => {
+        const st = buildingStatus(b);
+        if (st.built) {
+            html += `<div class="card built" data-key="b-${b.id}"><div class="card-head"><b>${icon('house')}${esc(b.name)}</b><span class="got">${icon('check')}建った</span></div><span class="muted">${esc(bonusText(b))}</span></div>`;
+        } else if (st.open) {
+            const can = st.itemsDone && state.coins >= b.coins;
+            html += `<div class="card building ${can ? 'ready' : ''}" data-key="b-${b.id}">
+                <div class="card-head"><b>${esc(b.name)}</b></div>
+                <span class="muted">${esc(b.desc)}</span>
+                <div class="effect">${icon('sparkle')}<span>${esc(bonusText(b))}</span></div>
+                ${st.rows.map((r) => giveRow('givebuild', b.id, r)).join('')}
+                <div class="card-foot"><span class="reward">${coins(b.coins)}<span>建てるのに要るコイン</span></span>
+                <button class="btn primary" data-act="build" data-id="${b.id}" ${can ? '' : 'disabled'}>建てる</button></div>
+            </div>`;
+        } else if (!shownLocked) {
+            shownLocked = true;
+            html += `<div class="card locked" data-key="b-${b.id}"><div class="card-head"><b>${icon('lock')}${esc(b.name)}</b><span class="muted">合計のレベル ${b.total} から</span></div><span class="muted">${esc(bonusText(b))}</span></div>`;
+        }
+    });
+    html += `<div class="view-head"><h2>${icon('lantern')}ふわふわ祭り</h2><span class="muted">${state.festivals ? `${fmt(state.festivals)} 回開いた` : ''}</span></div>`;
+    ensureFestival();
+    const fs = festivalStatus();
+    if (!fs) {
+        html += `<p class="empty">村に何か 1 つ建てると、祭りを開けるようになります。</p>`;
+    } else {
+        html += `<div class="card festival ${fs.ready ? 'ready' : ''}" data-key="f-${fs.f.n}">
+            <div class="card-head"><b>第 ${fmt(fs.f.n)} 回の祭り</b><span class="muted">何度でも開けます</span></div>
+            <div class="effect">${icon('sparkle')}<span>開くたびに、すべての作業が ${Math.round(FESTIVAL_SPEED * 100)}% 速くなる。いまは +${Math.round(FESTIVAL_SPEED * state.festivals * 100)}%</span></div>
+            ${fs.rows.map((r) => giveRow('givefest', '', r)).join('')}
+            <div class="card-foot"><span class="reward">${coins(fs.f.reward)}</span>
+            <button class="btn primary" data-act="festival" ${fs.ready ? '' : 'disabled'}>祭りを開く</button></div>
+        </div>`;
+    }
+    return html;
+}
+
 // ---------- 道具 ----------
 function renderToolsView() {
     let html = `<div class="view-head"><h2>${icon('hammer')}道具</h2><span class="muted">強くすると作業が速くなり、2つ出来ることがあります</span></div>`;
@@ -253,9 +344,38 @@ function renderToolsView() {
 }
 
 // ---------- 記録 ----------
+function goalRow(g) {
+    const v = goalValue(g), done = !!state.goals[g.id], ready = goalReady(g);
+    return `<div class="row-task ${done ? 'done' : ''}" data-key="g-${g.id}">
+        <div class="goal">${icon(done ? 'check' : 'flag')}<span>${esc(g.title)}</span><b>${fmt(Math.min(v, g.n))} / ${fmt(g.n)}</b></div>
+        ${done ? '' : bar(v / g.n, 'thin')}
+        <div class="card-foot"><span class="reward">${coins(g.reward)}</span>
+        ${done ? `<span class="got">${icon('check')}受け取った</span>` : `<button class="btn primary sm" data-act="goal" data-id="${g.id}" ${ready ? '' : 'disabled'}>受け取る</button>`}</div>
+    </div>`;
+}
+
+// 受け取れる目標と、種類ごとに次の目標をひとつずつ
+function renderGoals() {
+    const doneN = Object.keys(state.goals).length;
+    const ready = readyGoals();
+    const next = [];
+    const seenKind = new Set();
+    GOALS.forEach((g) => {
+        const k = g.kind + (g.skill || '');
+        if (state.goals[g.id] || goalReady(g) || seenKind.has(k)) return;
+        seenKind.add(k);
+        next.push(g);
+    });
+    next.sort((a, b) => goalValue(b) / b.n - goalValue(a) / a.n);
+    let html = `<div class="view-head"><h2>${icon('flag')}目標</h2><span class="muted">${doneN} / ${GOALS.length}</span></div>`;
+    if (ready.length) html += `<div class="card goals ready">${ready.map(goalRow).join('')}</div>`;
+    html += `<div class="card goals">${next.slice(0, 8).map(goalRow).join('')}</div>`;
+    return html;
+}
+
 function renderRecordView() {
     const seen = ITEMS.filter((i) => state.seen[i.id]).length;
-    let html = `<div class="view-head"><h2>${icon('book')}図鑑</h2><span class="muted">${seen} / ${ITEMS.length}</span></div>`;
+    let html = renderGoals() + `<div class="view-head"><h2>${icon('book')}図鑑</h2><span class="muted">${seen} / ${ITEMS.length}</span></div>`;
     KIND_ORDER.forEach((k) => {
         const list = ITEMS.filter((i) => i.kind === k);
         html += `<h3 class="sub">${KIND_NAME[k]}</h3><div class="grid">${list.map((i) => state.seen[i.id]
@@ -267,17 +387,22 @@ function renderRecordView() {
         <dt>作業した回数</dt><dd>${fmt(state.stats.actions)}</dd>
         <dt>こなした依頼</dt><dd>${fmt(state.stats.ordersDone)}</dd>
         <dt>稼いだコイン</dt><dd>${fmt(state.stats.coinsEarned)}</dd>
+        <dt>開いた祭り</dt><dd>${fmt(state.festivals)}</dd>
+        <dt>日課を続けた日数</dt><dd>${fmt(streakNow())}</dd>
         <dt>遊んだ時間</dt><dd>${fmtDur(state.stats.playSec)}</dd>
     </dl>`;
     return html;
 }
 
 // ---------- まとめて描く ----------
-const VIEWS = { work: renderWorkView, bag: renderBagView, orders: renderOrdersView, tools: renderToolsView, record: renderRecordView };
+const VIEWS = { work: renderWorkView, bag: renderBagView, orders: renderOrdersView, village: renderVillageView, tools: renderToolsView, record: renderRecordView };
 
 function renderTabs() {
     const st = storyStatus();
-    const n = state.orders.filter((o) => have(o.item) >= o.qty).length + (st && st.ready ? 1 : 0);
+    ensureDaily();
+    const d = state.daily;
+    const dailyReady = d.tasks.filter((t) => !t.claimed && dailyStatus(t).ready).length + (!d.bonus && d.tasks.every((t) => t.claimed) ? 1 : 0);
+    const n = state.orders.filter((o) => have(o.item) >= o.qty).length + (st && st.ready ? 1 : 0) + dailyReady;
     document.querySelectorAll('.tabs button').forEach((b) => {
         b.classList.toggle('sel', b.dataset.tab === tab);
         b.setAttribute('aria-selected', b.dataset.tab === tab);
@@ -288,6 +413,12 @@ function renderTabs() {
     const toolBadge = $('toolsBadge');
     const canTool = TOOLS.some((t) => { const i = toolInfo(t.skill); return !i.max && skillLevel(t.skill) >= i.needLevel && state.coins >= i.cost; });
     toolBadge.hidden = !canTool;
+    const fs = festivalStatus();
+    const canVillage = BUILDINGS.some((b) => { const x = buildingStatus(b); return x.open && !x.built && x.itemsDone && state.coins >= b.coins; }) || (fs && fs.ready);
+    $('villageBadge').hidden = !canVillage;
+    const g = readyGoals().length;
+    $('goalsBadge').textContent = g ? String(g) : '';
+    $('goalsBadge').hidden = !g;
 }
 
 function renderView() { morph($('view'), VIEWS[tab]()); }
@@ -314,6 +445,11 @@ function openItem(id) {
     renderItemDialog();
     openDialog($('itemDialog'));
 }
+function masteryLine(a) {
+    const L = masteryLevel(a.id), p = masteryProgress(a.id);
+    return `<h3 class="sub">熟練</h3><div class="mastery-box"><div class="goal">${icon('star')}<span>熟練 ${L}・速さ +${Math.round(MASTERY_SPEED * L * 100)}%</span><b>${p.need ? `次まで ${fmt(p.need - p.into)} 回` : '最高'}</b></div>${bar(p.ratio, 'thin')}</div>`;
+}
+
 function renderItemDialog() {
     const id = itemDialogId;
     const it = ITEM_BY_ID[id];
@@ -322,25 +458,25 @@ function renderItemDialog() {
     const uses = ACTIONS.filter((a) => a.in[id]);
     const html = `<div class="dlg-head"><h2>${esc(it.name)}</h2><button class="icon-btn" data-act="close" aria-label="閉じる">${icon('close')}</button></div>
     <div class="dlg-body">
-        <div class="item-top">${itemArt(id, 'lg')}<div><p>${esc(it.desc)}</p><p class="muted">${KIND_NAME[it.kind]}・売値 ${coins(it.value)}</p><p>持っている数 <b>${fmt(n)}</b></p></div></div>
-        ${maker ? `<h3 class="sub">手に入れ方</h3><p class="muted">${icon(SKILL_BY_ID[maker.skill].icon)}${esc(SKILL_BY_ID[maker.skill].name)} Lv ${maker.level}${maker.area ? `・${esc(AREAS.find((a) => a.id === maker.area).name)}` : ''}</p>` : ''}
+        <div class="item-top">${itemArt(id, 'lg')}<div><p>${esc(it.desc)}</p><p class="muted">${KIND_NAME[it.kind]}・売値 ${coins(sellPrice(id))}</p><p>持っている数 <b>${fmt(n)}</b></p></div></div>
+        ${maker ? `<h3 class="sub">手に入れ方</h3><p class="muted">${icon(SKILL_BY_ID[maker.skill].icon)}${esc(SKILL_BY_ID[maker.skill].name)} Lv ${maker.level}${maker.area ? `・${esc(AREAS.find((a) => a.id === maker.area).name)}` : ''}</p>${masteryLine(maker)}` : ''}
         ${uses.length ? `<h3 class="sub">使い道</h3><div class="uses">${uses.map((a) => { const o = Object.keys(a.out)[0]; return `<span class="chip">${itemArt(o, 'sm')}<span>${esc(ITEM_BY_ID[o].name)}</span><small>${esc(SKILL_BY_ID[a.skill].name)}</small></span>`; }).join('')}</div>` : ''}
         ${n > 0 ? `<h3 class="sub">売る</h3><div class="sell">
-            <button class="btn" data-act="sell" data-n="1">1つ ${coins(it.value)}</button>
-            ${n >= 10 ? `<button class="btn" data-act="sell" data-n="10">10 ${coins(it.value * 10)}</button>` : ''}
-            <button class="btn primary" data-act="sell" data-n="${n}">全部 ${coins(it.value * n)}</button></div>` : ''}
+            <button class="btn" data-act="sell" data-n="1">1つ ${coins(sellPrice(id))}</button>
+            ${n >= 10 ? `<button class="btn" data-act="sell" data-n="10">10 ${coins(sellPrice(id) * 10)}</button>` : ''}
+            <button class="btn primary" data-act="sell" data-n="${n}">全部 ${coins(sellPrice(id) * n)}</button></div>` : ''}
     </div>`;
     morph($('itemDialog'), html);
 }
 
 // ---------- 留守の間のまとめ ----------
 function showAway(sec, log) {
-    const capped = sec > OFFLINE_CAP;
+    const capped = sec > offlineCap();
     const got = Object.entries(log.got);
     const xp = Object.entries(log.xp);
     const html = `<div class="dlg-head"><h2>おかえりなさい</h2><button class="icon-btn" data-act="close" aria-label="閉じる">${icon('close')}</button></div>
     <div class="dlg-body">
-        <p>${fmtDur(sec)}のあいだ${capped ? `、そのうち ${fmtDur(OFFLINE_CAP)}ぶん` : ''}作業が進みました。</p>
+        <p>${fmtDur(sec)}のあいだ${capped ? `、そのうち ${fmtDur(offlineCap())}ぶん` : ''}作業が進みました。</p>
         ${log.done ? `<h3 class="sub">できた物</h3><div class="uses">${got.map(([id, n]) => itemChip(id, n)).join('')}</div>` : '<p class="muted">作業は進みませんでした。</p>'}
         ${xp.length ? `<h3 class="sub">経験</h3><ul class="plain">${xp.map(([s, n]) => `<li>${icon(SKILL_BY_ID[s].icon)}${esc(SKILL_BY_ID[s].name)} +${fmt(n)}</li>`).join('')}</ul>` : ''}
         ${log.levelUps.length ? `<h3 class="sub">レベルが上がった</h3><ul class="plain">${log.levelUps.filter((u, i, arr) => arr.findLastIndex((v) => v.skill === u.skill) === i).map((u) => `<li>${icon(SKILL_BY_ID[u.skill].icon)}${esc(SKILL_BY_ID[u.skill].name)} Lv ${u.level}</li>`).join('')}</ul>` : ''}
@@ -416,6 +552,9 @@ function showLog(log) {
         else if (TOOLS.find((t) => t.skill === u.skill) && toolNeedLevel(state.tools[u.skill]) === u.level) msg += `<br>${esc(TOOLS.find((t) => t.skill === u.skill).name)}を強くできるようになった`;
         toast(msg, 'good');
     });
+    log.mastery.forEach((m) => {
+        toast(`${icon('star')}${esc(ITEM_BY_ID[Object.keys(ACTION_BY_ID[m.id].out)[0]].name)}の熟練が ${m.level} になった<br>この作業が少し速くなった`, 'good');
+    });
     if (log.stopped) toast('材料がなくなったので手を止めました', 'bad');
 }
 
@@ -442,6 +581,28 @@ function onAct(btn) {
         if (r.rankUp) msg += `<br>評判が上がって「${esc(REP_RANKS[r.rankUp].name)}」になった`;
         toast(msg, 'good');
     } else if (act === 'decline') declineOrder(Number(id));
+    else if (act === 'daily') {
+        const t = claimDaily(Number(id));
+        if (t) toast(`日課を終えた<br>${fmt(t.reward)} コインを受け取った`, 'good');
+    } else if (act === 'dailybonus') {
+        const r = claimDailyBonus();
+        if (r) toast(`今日の日課をすべて終えた<br>${fmt(r.coins)} コインを受け取った・${r.streak} 日目`, 'good');
+    } else if (act === 'givebuild' || act === 'givefest') {
+        const item = btn.dataset.item;
+        const n = act === 'givebuild' ? giveToBuilding(id, item) : giveToFestival(item);
+        if (n) toast(`${esc(ITEM_BY_ID[item].name)}を ${fmt(n)} つ納めた`);
+    } else if (act === 'build') {
+        const err = build(id);
+        if (err) { toast(esc(err), 'bad'); return; }
+        const b = BUILDING_BY_ID[id];
+        toast(`${esc(b.name)}が建った<br>${esc(bonusText(b))}`, 'good');
+    } else if (act === 'festival') {
+        const f = holdFestival();
+        if (f) toast(`第 ${fmt(f.n)} 回の祭りを開いた<br>${fmt(f.reward)} コインを受け取り、作業が少し速くなった`, 'good');
+    } else if (act === 'goal') {
+        const g = claimGoal(id);
+        if (g) toast(`目標「${esc(g.title)}」を達成<br>${fmt(g.reward)} コインを受け取った`, 'good');
+    }
     else if (act === 'tool') {
         const err = buyTool(id);
         if (err) { toast(esc(err), 'bad'); return; }
@@ -493,6 +654,7 @@ function tick() {
     }
     const log = advance(dt);
     showLog(log);
+    if (state.daily && state.daily.day !== dayKey()) { ensureDaily(); lastViewAt = 0; }
     renderTop();
     renderWork();
     if (log.done || log.orders || log.stopped || now - lastViewAt > 500) {
@@ -578,6 +740,8 @@ async function boot() {
     let log = null;
     if (r.awaySec > 3) { log = advance(r.awaySec); state.lastTick = Date.now(); }
     if (!state.orders.length && state.orderTimer > 20 && state.stats.actions === 0) state.orderTimer = 20;
+    ensureDaily();
+    ensureFestival();
     renderAll();
     if (r.source === 'idb' || r.source === 'backup') toast('予備から戻しました');
     if (r.corrupt && r.source === 'none') toast('セーブが読めなかったので、最初から始めます', 'bad');

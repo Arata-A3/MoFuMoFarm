@@ -222,3 +222,53 @@ const STORY = [
 // 依頼の間隔（秒）と、閉じている間に進む上限（秒）
 const ORDER_INTERVAL = 150;
 const OFFLINE_CAP = 12 * 3600;
+
+// ---------- 熟練: 同じ作業をくり返すと、その作業だけ速くなる ----------
+const MASTERY_STEPS = [10, 50, 150, 400, 1000, 2500, 6000, 15000, 40000, 100000];
+const MASTERY_SPEED = 0.04;   // 1 段ごとの速さ
+const MASTERY_DOUBLE = 0.01;  // 1 段ごとの、2 つ出来る確率
+
+// ---------- 村づくり: 品とコインを納めて建てると、ずっと効く ----------
+// bonus: speed（skill の作業が速い。skill が無ければ全部）/ slot（依頼の枠）/ sell（売値）/ xp（経験）/ offline（閉じている間に進む上限、秒）/ reward（依頼のコイン）
+const BUILDINGS = [
+    { id: 'well', name: '井戸の屋根', total: 10, need: { cotton: 40, cottoncloth: 4 }, coins: 150, bonus: { type: 'speed', skill: 'gather', v: 0.1 }, desc: '雨の日でも水くみが楽になる' },
+    { id: 'mill', name: '水車小屋', total: 20, need: { cottonthread: 25, pouch: 4 }, coins: 400, bonus: { type: 'speed', skill: 'spin', v: 0.1 }, desc: '川の力で糸車を回す' },
+    { id: 'board', name: '広場の大きな掲示板', total: 30, need: { mitten: 5, redthread: 15 }, coins: 800, bonus: { type: 'slot', v: 1 }, desc: 'もっとたくさんの頼みが貼れる' },
+    { id: 'dyehouse', name: '染め場', total: 45, need: { redcloth: 5, fluffthread: 20 }, coins: 1500, bonus: { type: 'speed', skill: 'dye', v: 0.1 }, desc: '大きな釜がいくつも並ぶ' },
+    { id: 'market', name: '市場', total: 60, need: { redscarf: 5, pillow: 5 }, coins: 2500, bonus: { type: 'sell', v: 0.1 }, desc: '旅の商人が高く買っていく' },
+    { id: 'weavehouse', name: '機織り小屋', total: 80, need: { fluffhat: 5, yellowthread: 20 }, coins: 4000, bonus: { type: 'speed', skill: 'weave', v: 0.1 }, desc: '機の音が一日じゅう響く' },
+    { id: 'school', name: '学び舎', total: 100, need: { blanket: 3, yellowcloth: 10 }, coins: 6000, bonus: { type: 'xp', v: 0.05 }, desc: '職人たちが技を教えあう' },
+    { id: 'knithall', name: '編み物の集会所', total: 120, need: { yellowsweater: 4, bluethread: 20 }, coins: 9000, bonus: { type: 'speed', skill: 'knit', v: 0.1 }, desc: '暖炉のまわりで編み棒が鳴る' },
+    { id: 'inn', name: '宿屋の離れ', total: 150, need: { bigcushion: 4, bluecloak: 2 }, coins: 15000, bonus: { type: 'offline', v: 6 * 3600 }, desc: '留守の間も弟子が手伝ってくれる' },
+    { id: 'atelier', name: '仕立て工房', total: 180, need: { mistshawl: 3, mistcloth: 10 }, coins: 25000, bonus: { type: 'speed', skill: 'sew', v: 0.1 }, desc: '大きな裁ち台と鏡のある工房' },
+    { id: 'tower', name: '見張りの塔', total: 220, need: { cloudsweater: 3, cloudthread: 20 }, coins: 40000, bonus: { type: 'reward', v: 0.1 }, desc: '遠くの町からも頼みが届く' },
+    { id: 'gazebo', name: '星見の東屋', total: 280, need: { starscarf: 2, starcloth: 5 }, coins: 80000, bonus: { type: 'speed', v: 0.05 }, desc: '夜空を眺めると手がよく動く' },
+];
+const BUILDING_BY_ID = Object.fromEntries(BUILDINGS.map((b) => [b.id, b]));
+
+// ---------- ふわふわ祭り: 何度でも開ける。開くたびに村じゅうの作業が少し速くなる ----------
+const FESTIVAL_SPEED = 0.01;     // 1 回ごとの速さ
+const FESTIVAL_ITEMS = 3;        // 1 回に集める品の種類
+
+// ---------- 日課: 毎日 3 つ。全部終えると続けた日数に応じたおまけ ----------
+const DAILY_COUNT = 3;
+const STREAK_MAX = 7;            // おまけが増えるのはこの日数まで
+
+// ---------- 目標: 届いたら報酬を受け取れる ----------
+// kind: total（合計のレベル）/ skill（スキルのレベル）/ orders / coins（稼いだ合計）/ actions / seen（図鑑）/ mastery（熟練 5 以上の作業の数）/ built / festival / streak
+const GOALS = (() => {
+    const g = [];
+    const add = (id, kind, n, title, reward, extra = {}) => g.push({ id, kind, n, title, reward, ...extra });
+    [30, 60, 100, 150, 200, 300, 400, 500, 594].forEach((n) => add(`total${n}`, 'total', n, `合計のレベル ${n}`, Math.round(3 * Math.pow(n, 1.5))));
+    SKILLS.forEach((s) => [10, 25, 50, 75, 99].forEach((n) => add(`${s.id}${n}`, 'skill', n, `${s.name} Lv ${n}`, Math.round(2 * Math.pow(n, 1.9)), { skill: s.id })));
+    [10, 50, 150, 400, 1000].forEach((n) => add(`orders${n}`, 'orders', n, `依頼を ${n} 件こなす`, n * 40));
+    [1e3, 1e4, 1e5, 1e6, 1e7].forEach((n) => add(`coins${n}`, 'coins', n, `${n.toLocaleString('ja-JP')} コイン稼ぐ`, Math.round(n * 0.1)));
+    [500, 5000, 30000, 100000].forEach((n) => add(`actions${n}`, 'actions', n, `${n.toLocaleString('ja-JP')} 回作業する`, Math.round(n * 0.6)));
+    [15, 30, ITEMS.length].forEach((n) => add(`seen${n}`, 'seen', n, n === ITEMS.length ? '図鑑をすべて埋める' : `図鑑を ${n} 種埋める`, n * 60));
+    [1, 5, 15, 30].forEach((n) => add(`mastery${n}`, 'mastery', n, `熟練 5 の作業を ${n} つ`, n * 400));
+    [1, 4, 8, BUILDINGS.length].forEach((n) => add(`built${n}`, 'built', n, n === BUILDINGS.length ? '村をすべて建てる' : `村に ${n} つ建てる`, n * 800));
+    [1, 5, 20, 50, 100].forEach((n) => add(`festival${n}`, 'festival', n, `祭りを ${n} 回開く`, n * 1000));
+    [3, 7, 30].forEach((n) => add(`streak${n}`, 'streak', n, `日課を ${n} 日続ける`, n * 300));
+    return g;
+})();
+const GOAL_BY_ID = Object.fromEntries(GOALS.map((g) => [g.id, g]));

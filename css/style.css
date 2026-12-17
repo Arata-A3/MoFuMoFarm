@@ -256,6 +256,31 @@ h3.sub { font-size: 13px; color: var(--muted); margin: 14px 0 6px; font-weight: 
 .toast.bad { background: #8c3426; color: #fff3ef; }
 .toast .ic { margin-right: 4px; }
 
+/* 日課・目標・村づくり */
+.btn.sm { min-height: 32px; padding: 4px 12px; font-size: 13px; }
+.got { display: inline-flex; align-items: center; gap: 3px; font-size: 13px; color: var(--good); font-weight: 700; white-space: nowrap; }
+.mastery { color: var(--bar); font-weight: 700; }
+.mastery .ic { width: 1em; height: 1em; }
+.mastery-box { display: flex; flex-direction: column; gap: 4px; font-size: 14px; }
+.lead { margin: -4px 0 8px; }
+.card.daily, .card.goals { gap: 0; padding: 4px 12px; }
+.row-task { display: flex; flex-direction: column; gap: 5px; padding: 9px 0; }
+.row-task + .row-task { border-top: 1px solid var(--line); }
+.row-task.done { opacity: .6; }
+.row-task.bonus .goal { font-weight: 700; }
+.card.goals.ready { border-color: var(--good); }
+.card.building.ready, .card.festival.ready { border-color: var(--good); }
+.card.festival { border-color: var(--bar); }
+.card.built .card-head b, .card.locked .card-head b { display: inline-flex; align-items: center; gap: 5px; }
+.card.locked { opacity: .7; }
+.effect { display: flex; align-items: center; gap: 6px; font-size: 13px; background: var(--accent-soft); border-radius: 10px; padding: 5px 10px; }
+.give { display: flex; align-items: center; gap: 8px; min-height: 40px; }
+.give-name { flex: 1; min-width: 0; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.give-n { display: flex; flex-direction: column; align-items: flex-end; font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.give-n small { color: var(--muted); font-size: 11px; }
+.give .btn, .give .got { width: 76px; justify-content: center; flex-shrink: 0; }
+.give.done .give-name { color: var(--muted); }
+
 /* PC: 少し広く */
 @media (min-width: 769px) {
     body { font-size: 15.5px; }
@@ -268,14 +293,13 @@ h3.sub { font-size: 13px; color: var(--muted); margin: 14px 0 6px; font-weight: 
 @media (max-width: 480px) {
     .rank > span:last-child { display: none; }
     .work-sub span + span { display: none; }
+    .skill { grid-template-columns: auto 1fr; }
+    .skill-lv { grid-column: 1 / -1; }
 }
 @media (max-width: 380px) {
     .top h1 { display: none; }
     .skill { padding: 6px 6px 7px; }
     .skill-name { font-size: 13px; }
-    .skill { grid-template-columns: auto 1fr; }
-    .skill-lv { grid-column: 1 / -1; }
-    .work-sub span + span { display: none; }
     .work-hint { display: none; }
 }
 @media (max-height: 520px) and (orientation: landscape) {

@@ -6,9 +6,9 @@
 <title>MoFuMoFarm</title>
 <meta name="description" content="ふわふわの国の村で、素材を集めて紡ぎ・織り・編み・仕立てる、ひとりで遊ぶ生活スキルの作業ゲーム。">
 <meta name="theme-color" content="#f6efe3">
-<link rel="icon" href="icon.svg?v=1.0" type="image/svg+xml">
-<link rel="apple-touch-icon" href="apple-touch-icon.png?v=1.0">
-<link rel="manifest" href="manifest.webmanifest?v=1.0">
+<link rel="icon" href="icon.svg?v=1.1" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon.png?v=1.1">
+<link rel="manifest" href="manifest.webmanifest?v=1.1">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="MoFuMoFarm">
 <meta property="og:title" content="MoFuMoFarm">
@@ -23,7 +23,7 @@
 // 選んだ明るさを描画の前に当てる（読み込み中のちらつきを防ぐ）
 try { const t = localStorage.getItem('mofumofarm_theme'); if (t === 'light' || t === 'dark') document.documentElement.setAttribute('data-theme', t); } catch (e) { }
 </script>
-<link rel="stylesheet" href="css/style.css?v=1.0">
+<link rel="stylesheet" href="css/style.css?v=1.1">
 </head>
 <body>
 <div id="app">
@@ -31,7 +31,7 @@ try { const t = localStorage.getItem('mofumofarm_theme'); if (t === 'light' || t
         <div class="brand">
             <svg class="logo" viewBox="0 0 64 64" aria-hidden="true"><circle cx="22" cy="34" r="13" fill="#fffaf0" stroke="#c9a27a" stroke-width="2.4"/><circle cx="42" cy="34" r="13" fill="#fffaf0" stroke="#c9a27a" stroke-width="2.4"/><circle cx="32" cy="22" r="14" fill="#fffaf0" stroke="#c9a27a" stroke-width="2.4"/><circle cx="22" cy="34" r="11.6" fill="#fffaf0"/><circle cx="42" cy="34" r="11.6" fill="#fffaf0"/><circle cx="27" cy="18" r="4" fill="#fff"/><path d="M20 50l12 6 12-6" stroke="#8a6a45" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
             <h1>MoFuMoFarm</h1>
-            <span id="appVersion" class="ver">v1.0</span>
+            <span id="appVersion" class="ver">v1.1</span>
         </div>
         <div id="topStatus" class="status"></div>
         <button id="settingsBtn" class="icon-btn" aria-label="設定"><span data-icon="gear"></span></button>
@@ -42,8 +42,9 @@ try { const t = localStorage.getItem('mofumofarm_theme'); if (t === 'light' || t
         <button data-tab="work" role="tab"><span data-icon="hand"></span><span>作業</span></button>
         <button data-tab="bag" role="tab"><span data-icon="bag"></span><span>持ち物</span></button>
         <button data-tab="orders" role="tab"><span data-icon="scroll"></span><span>依頼</span><b id="ordersBadge" class="badge" hidden></b></button>
+        <button data-tab="village" role="tab"><span data-icon="house"></span><span>村</span><i id="villageBadge" class="dot" hidden></i></button>
         <button data-tab="tools" role="tab"><span data-icon="hammer"></span><span>道具</span><i id="toolsBadge" class="dot" hidden></i></button>
-        <button data-tab="record" role="tab"><span data-icon="book"></span><span>記録</span></button>
+        <button data-tab="record" role="tab"><span data-icon="flag"></span><span>目標</span><b id="goalsBadge" class="badge" hidden></b></button>
     </nav>
 </div>
 <dialog id="itemDialog" class="dlg"></dialog>
@@ -51,11 +52,11 @@ try { const t = localStorage.getItem('mofumofarm_theme'); if (t === 'light' || t
 <dialog id="settingsDialog" class="dlg"></dialog>
 <div id="toast" class="toast" popover="manual" role="status" aria-live="polite"></div>
 <input id="fileInput" type="file" accept=".txt,text/plain" hidden>
-<script src="js/version-history.js?v=1.0"></script>
-<script src="js/save-store.js?v=1.0"></script>
-<script src="js/data.js?v=1.0"></script>
-<script src="js/icons.js?v=1.0"></script>
-<script src="js/game.js?v=1.0"></script>
-<script src="js/ui.js?v=1.0"></script>
+<script src="js/version-history.js?v=1.1"></script>
+<script src="js/save-store.js?v=1.1"></script>
+<script src="js/data.js?v=1.1"></script>
+<script src="js/icons.js?v=1.1"></script>
+<script src="js/game.js?v=1.1"></script>
+<script src="js/ui.js?v=1.1"></script>
 </body>
 </html>
