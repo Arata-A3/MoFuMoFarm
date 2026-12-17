@@ -230,6 +230,7 @@ h3.sub { font-size: 13px; color: var(--muted); margin: 14px 0 6px; font-weight: 
 .dlg-head { display: flex; align-items: center; justify-content: space-between; padding: 10px 8px 6px 16px; border-bottom: 1px solid var(--line); flex-shrink: 0; }
 .dlg-head h2 { font-size: 17px; }
 .dlg-body { padding: 6px 16px 16px; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }
+.dlg-body > * { flex-shrink: 0; }
 .dlg-foot { display: flex; justify-content: flex-end; margin-top: 10px; }
 .item-top { display: flex; gap: 12px; align-items: center; margin-top: 6px; }
 .item-top > div { display: flex; flex-direction: column; gap: 4px; }
@@ -313,3 +314,16 @@ h3.sub { font-size: 13px; color: var(--muted); margin: 14px 0 6px; font-weight: 
     .work.bump { animation: none; }
     .bar i, .toast { transition: none; }
 }
+
+/* 同期 */
+.sync-row { display: flex; gap: 6px; }
+.sync-row input { flex: 1; min-width: 0; font: inherit; padding: 8px 10px; border: 1.5px solid var(--line); border-radius: 10px; background: var(--panel); color: var(--text); }
+.sync-st { display: flex; align-items: center; gap: 6px; margin: 4px 0 8px; font-size: 14px; }
+.sync-st.error, .sync-st.auth { color: var(--bad); }
+.qr { background: #fff; border-radius: 10px; padding: 6px; width: min(220px, 70vw); align-self: center; }
+.qr svg { display: block; width: 100%; height: auto; }
+.card.pick { margin: 8px 0; }
+.card.pick h3 { margin: 0 0 4px; font-size: 15px; }
+.card.pick p { margin: 2px 0; }
+.card.pick .btn { margin-top: 6px; width: 100%; }
+.pick-sum { display: flex; align-items: center; gap: 14px; }

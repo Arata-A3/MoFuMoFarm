@@ -1,7 +1,7 @@
 // ゲームの中身: 状態・作業の進め方・依頼・道具・保存
 'use strict';
 
-const APP_VERSION = '1.1';
+const APP_VERSION = '1.2';
 const SAVE_VERSION = 1;
 const BOOST_SEC = 0.15;      // 作業のカードを 1 回叩くと進む秒数
 const BOOST_GAP_MS = 90;     // 叩いた回数として数える最短の間隔

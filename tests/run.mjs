@@ -318,6 +318,122 @@ test('目標: 届いたら受け取れ、二度は受け取れない', async () 
     `);
 });
 
+// 同期の相手（Worker）の代わり。タブの sessionStorage に置くので、localStorage を消して「別の端末」にしても残る
+const FAKE_SYNC = `(() => {
+    const real = window.fetch;
+    const K = '__fakeSrv';
+    const get = () => JSON.parse(sessionStorage.getItem(K) || '{"row":null,"key":"secret","puts":0}');
+    const put = (s) => sessionStorage.setItem(K, JSON.stringify(s));
+    window.__srv = { get, put };
+    window.fetch = async (url, opt = {}) => {
+        if (!String(url).includes('workers.dev')) return real(url, opt);
+        const s = get();
+        const res = (st, d) => new Response(JSON.stringify(d), { status: st });
+        if (s.down) throw new TypeError('down');
+        if (opt.headers['X-App-Key'] !== s.key) return res(401, {});
+        if (opt.method === 'GET') {
+            const have = Number(new URL(url).searchParams.get('rev'));
+            if (!s.row) return res(200, { rev: 0 });
+            if (s.row.rev === have) return res(200, { rev: have, same: true });
+            return res(200, s.row);
+        }
+        const b = JSON.parse(opt.body);
+        if (!s.row || b.force || s.row.rev === b.base) {
+            s.row = { rev: (s.row ? s.row.rev : 0) + 1, t: b.t, dev: b.dev, data: b.data };
+            s.puts++;
+            put(s);
+            return res(200, { rev: s.row.rev });
+        }
+        return res(409, s.row);
+    };
+})();`;
+
+test('同期: つなぐと送られ、別の端末はリンクでつないで続きを読める', async () => {
+    await open({ preset: FAKE_SYNC });
+    await run(`
+        sessionStorage.removeItem('__fakeSrv');
+        state.coins = 1234; saveGame();
+        $('settingsBtn').click();
+        ok($('syncKey'), '合言葉の欄');
+        await syncConnect('wrong');
+        ok(!Sync.enabled(), '違う合言葉ではつながらない');
+        await syncConnect('https://example.com/MoFuMoFarm/#key=secret');
+        ok(Sync.enabled(), 'リンクを貼ってつながる');
+        const row = __srv.get().row;
+        eq(row.rev, 1, '送った'); eq(JSON.parse(row.data).coins, 1234, '中身');
+        ok(!SaveStore.toCode(serialize()).includes('secret') && !serialize().includes('secret'), 'セーブに合言葉が入らない');
+        ok(document.querySelector('.sync-st.ok'), 'そろっている表示');
+        document.querySelector('[data-act=syncqr]').click();
+        ok(document.querySelector('.qr svg'), 'QR コード');
+        $('settingsDialog').close();
+    `);
+    const srv = await run(`return JSON.stringify(__srv.get());`);
+    // 別の端末として開く。同期の相手の中身は次のページへ持ち越す
+    await open({ preset: FAKE_SYNC + `sessionStorage.setItem('__fakeSrv', ${JSON.stringify(srv)}); localStorage.removeItem('mofumofarm_sync');`, hash: 'key=secret' });
+    await run(`
+        await until(() => $('syncDialog').open);
+        ok(!location.hash, 'アドレスから合言葉を消す');
+        ok($('syncDialog').textContent.includes('つないだ先に記録があります'), '最初は選ぶ');
+        $('syncDialog').querySelector('[data-id=remote]').click();
+        await until(() => state.coins === 1234);
+        ok(Sync.enabled() && !$('syncDialog').open, 'つないだ');
+    `);
+});
+
+test('同期: ほかの端末の続きに入れ替わり、両方で進めていたら選べる', async () => {
+    await open({ preset: FAKE_SYNC });
+    await run(`
+        sessionStorage.removeItem('__fakeSrv');
+        await syncConnect('secret');
+        const other = (coins, dev = 'other') => { const s = __srv.get(); const p = JSON.parse(s.row.data); p.coins = coins; p.lastTick = Date.now(); s.row = { rev: s.row.rev + 1, t: Date.now(), dev, data: JSON.stringify(p) }; __srv.put(s); };
+        const cfg = () => JSON.parse(localStorage.getItem('mofumofarm_sync'));
+
+        other(777);
+        await Sync.pull();
+        eq(state.coins, 777, '手を動かしていなければ、ほかの端末の続きに入れ替わる');
+        eq(cfg().rev, __srv.get().row.rev, '番号もそろう');
+        eq(JSON.parse(localStorage.getItem(SaveStore.MAIN_KEY)).coins, 777, '端末にも保存');
+
+        state.coins = 50; Sync.touch();
+        other(999);
+        const p = Sync.pull();
+        await until(() => $('syncDialog').open);
+        ok(Sync.holding, '選ぶ間は時間を止める');
+        $('syncDialog').querySelector('[data-id=local]').click();
+        await p;
+        await until(() => JSON.parse(__srv.get().row.data).coins === 50);
+        eq(state.coins, 50, 'この端末の記録で続ける');
+        ok(!cfg().unsent && !Sync.holding, '送り終えた');
+
+        state.coins = 60; Sync.touch();
+        other(888);
+        const q = Sync.pull();
+        await until(() => $('syncDialog').open);
+        $('syncDialog').querySelector('[data-id=remote]').click();
+        await q;
+        eq(state.coins, 888, 'ほかの端末の記録で続ける');
+
+        other(60, cfg().dev);
+        const puts = __srv.get().puts;
+        await Sync.pull();
+        ok(!$('syncDialog').open, '自分が前に書いた分なら聞かない');
+        eq(__srv.get().puts, puts + 1, '手元の記録を送り直す');
+
+        const s = __srv.get(); s.key = 'changed'; __srv.put(s);
+        await Sync.push();
+        eq(Sync.status, 'auth', '合言葉が変わったら知らせる');
+        const s2 = __srv.get(); s2.key = 'secret'; s2.down = true; __srv.put(s2);
+        await Sync.push();
+        eq(Sync.status, 'error', 'つながらないとき');
+
+        window.confirm = () => true;
+        $('settingsBtn').click();
+        document.querySelector('[data-act=syncoff]').click();
+        ok(!Sync.enabled() && $('syncKey'), '同期をやめる');
+        $('settingsDialog').close();
+    `);
+});
+
 test('保存: 新しい仕組みも開き直して残る', async () => {
     await open();
     await run(`
@@ -459,7 +575,7 @@ if (process.env.SHOTS) {
     test('撮影', async () => {
         for (const [w, h, tag] of [[390, 844, 'phone'], [320, 640, 'small'], [1366, 768, 'pc'], [844, 390, 'land']]) {
             for (const theme of ['light', 'dark']) {
-                await open({ width: w, height: h });
+                await open({ width: w, height: h, preset: FAKE_SYNC });
                 await run(fill + `state.settings.theme = '${theme}'; applyTheme(); renderAll();`);
                 for (const t of ['work', 'bag', 'orders', 'village', 'tools', 'record']) {
                     if (tag !== 'phone' && !['work', 'orders', 'village'].includes(t)) continue;
@@ -469,6 +585,9 @@ if (process.env.SHOTS) {
                 if (tag === 'phone') {
                     await run(`state.settings.skillTab = 'gather'; selectTab('work');`); await sleep(100); await shot(`${tag}-${theme}-gather`);
                     await run(`openItem('cotton');`); await sleep(150); await shot(`${tag}-${theme}-item`); await run(`$('itemDialog').close(); renderSettings(); openDialog($('settingsDialog'));`); await sleep(150); await shot(`${tag}-${theme}-settings`);
+                    await run(`$('settingsDialog').close(); sessionStorage.removeItem('__fakeSrv'); await syncConnect('secret'); syncQr = true; renderSettings(); openDialog($('settingsDialog'));`); await sleep(150); await shot(`${tag}-${theme}-sync`);
+                    await run(`$('settingsDialog').close(); const s = __srv.get(); const p = JSON.parse(s.row.data); p.coins = 99999; s.row = { ...s.row, rev: s.row.rev + 1, dev: 'x', data: JSON.stringify(p) }; __srv.put(s); Sync.touch(); Sync.pull();`); await sleep(300); await shot(`${tag}-${theme}-pick`);
+                    await run(`endSyncChoice(null); Sync.disconnect();`);
                     await run(`$('settingsDialog').close(); const l = newLog(); l.got = {cotton: 120, cottonthread: 30}; l.xp = {gather: 600, spin: 180}; l.done = 150; l.levelUps = [{skill:'gather', level: 18}]; l.orders = 2; showAway(5000, l); toast('紡ぎが Lv 10 になった<br>綿毛糸を作れるようになった', 'good');`); await sleep(300); await shot(`${tag}-${theme}-away`);
                 }
             }

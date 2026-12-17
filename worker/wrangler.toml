@@ -1,0 +1,9 @@
+name = "mofumofarm-sync"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+workers_dev = true
+
+[[d1_databases]]
+binding = "DB"
+database_name = "mofumofarm-sync"
+database_id = "2f93eeee-d74f-4f21-90de-17b06c9eeffa"

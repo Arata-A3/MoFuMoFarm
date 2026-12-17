@@ -1,6 +1,6 @@
 // オフラインでも遊べるようにするサービスワーカー。
 // ページ類はネットワーク優先（ブラウザの保存分を使わずに取る）で、つながらないときだけ保存分を返す。
-const CACHE = 'mofumofarm-v1.1';
+const CACHE = 'mofumofarm-v1.2';
 const FILES = [
   './',
   'index.html',
@@ -10,6 +10,8 @@ const FILES = [
   'js/data.js',
   'js/icons.js',
   'js/game.js',
+  'js/sync.js',
+  'lib/qrcode.js',
   'js/ui.js',
   'version.json',
   'manifest.webmanifest',
