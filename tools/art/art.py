@@ -12,11 +12,12 @@ OUT = os.path.join(ROOT, 'img', 'people')
 SIZE = 192
 TOP_PAD = 0.12  # 頭の上の余白（絵の高さに対する割合）
 
-# シートごとの並び（左から右、上から下）。soft はにじむ光の絵で、背景を色で割って透かす
+# シートごとの並び（左から右、上から下）。soft はにじむ光の絵で、背景を色で割って透かす。
+# flip は左右を裏返す絵（会話の画面で右、吹き出しの側を向くようにそろえる）
 SHEETS = [
     {'id': 'heroes', 'cols': 3, 'rows': 3, 'names': ['h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'h7', 'h8', 'h9']},
     {'id': 'npcs', 'cols': 2, 'rows': 2, 'names': ['hayase', 'kuga', 'miyauchi', 'voice'], 'soft': ['voice']},
-    {'id': 'npcs2', 'cols': 2, 'rows': 2, 'names': ['kanamura', 'shinomiya', 'hinata', 'onodera']},
+    {'id': 'npcs2', 'cols': 2, 'rows': 2, 'names': ['kanamura', 'shinomiya', 'hinata', 'onodera'], 'flip': ['onodera']},
 ]
 
 
@@ -111,6 +112,8 @@ def main():
             y0, y1 = ys[i // sh['cols']]
             cell = src.crop((x0, y0, x1, y1))
             img = soft_cut(cell) if name in sh.get('soft', []) else hard_cut(cell)
+            if name in sh.get('flip', []):
+                img = img.transpose(Image.FLIP_LEFT_RIGHT)
             img = square(img)
             # 色の付いた縁の値を保ったまま縮める
             img = img.convert('RGBa').resize((SIZE, SIZE), Image.LANCZOS).convert('RGBA')
