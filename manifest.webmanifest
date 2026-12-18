@@ -1,6 +1,6 @@
 {
-  "name": "MoFuMoFarm",
-  "short_name": "MoFuMoFarm",
+  "name": "モフモファーム",
+  "short_name": "モフモファーム",
   "description": "突然現れたダンジョンに巻き込まれ、武器を拾って鍛え、レイドに挑んで最強を目指すゲーム。",
   "lang": "ja",
   "start_url": "./",
@@ -10,9 +10,9 @@
   "background_color": "#1b2030",
   "theme_color": "#1b2030",
   "icons": [
-    { "src": "icon-192.png?v=2.0", "sizes": "192x192", "type": "image/png", "purpose": "any" },
-    { "src": "icon-512.png?v=2.0", "sizes": "512x512", "type": "image/png", "purpose": "any" },
-    { "src": "icon-maskable-512.png?v=2.0", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
-    { "src": "icon.svg?v=2.0", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+    { "src": "icon-192.png?v=2.1", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icon-512.png?v=2.1", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icon-maskable-512.png?v=2.1", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
+    { "src": "icon.svg?v=2.1", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
   ]
 }
