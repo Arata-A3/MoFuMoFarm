@@ -588,9 +588,16 @@ function threads() {
     return list;
 }
 const bubble = (body, reply = '') => `<div class="bubble-row"><div class="bubble">${body}</div></div>${reply ? `<div class="reply">${reply}</div>` : ''}`;
+// 画面の下に固定する送信欄。報告できる依頼があれば、その報告の文が入る
+function composer(g) {
+    if (!g) return `<div class="composer-bar"><div class="composer off"><span class="draft">依頼を果たすと報告を送れます</span><span class="send">${icon('send')}</span></div></div>`;
+    return `<div class="composer-bar"><button class="composer" data-act="goal" data-id="${g.id}" data-key="cp-${g.id}" aria-label="報告を送る"><span class="draft">${esc(GOAL_REPORT[g.type](g.n))}</span><span class="send">${icon('send')}</span></button></div>`;
+}
+// 会話を開いたときと送ったときは、いちばん新しいやりとりを見せる
+const scrollChatEnd = () => requestAnimationFrame(() => { const v = $('view'); v.scrollTop = v.scrollHeight; });
 function renderThread(id) {
     const now = Date.now();
-    const head = (name) => `<button class="thread-back" data-act="thread" data-id="">${icon('back')}<span>メッセージ</span></button><div class="thread-name">${name}</div>`;
+    const head = (name) => `<div class="thread-head"><button class="thread-back" data-act="thread" data-id="">${icon('back')}<span>メッセージ</span></button><div class="thread-name">${name}</div></div>`;
     if (id === 'offer') {
         const body = state.offers.length ? state.offers.map((o) => `<div class="offer" data-key="of-${o.id}">${bubble(`<small class="who">${esc(CLIENTS[o.who])}</small><span>${esc(GATES[o.g].name)}の ${o.f} 階を掃討していただけませんか。</span><small class="reward">依頼料 ${fmt(o.yen)} 円・${esc(ITEM_BY_ID.whet.name)} 1・あと ${fmtDur((o.until - now) / 1000)}</small>`,
             `<button class="btn primary sm" data-act="quest" data-g="${o.g}" data-f="${o.f}">向かう</button>`)}</div>`).join('') : '<p class="empty">いまは届いていません</p>';
@@ -607,11 +614,12 @@ function renderThread(id) {
     const open = act.map((g) => {
         const v = Math.min(goalValue(g), g.n), ready = goalReady(g);
         return `<div class="goal-msg" data-key="go-${g.id}">${theirs(`<span>${esc(GOAL_SAY[g.type](g.n))}</span><small class="reward">${esc(rewardText(g.reward))}</small>${ready ? '' : `<div class="prog">${bar(v / g.n, 'thin')}<small>${fmt(v)}/${fmt(g.n)}</small></div>`}`)}
-            ${ready ? `<button class="composer" data-act="goal" data-id="${g.id}" aria-label="報告を送る"><span class="draft">${esc(GOAL_REPORT[g.type](g.n))}</span><span class="send">${icon('send')}</span></button>` : ''}</div>`;
+</div>`;
     }).join('');
-    return head(`${esc(PEOPLE[id].name)}<small>${esc(PEOPLE[id].role)}</small>`) + `<div class="chat">
+    return `<div class="thread-wrap">` + head(`${esc(PEOPLE[id].name)}<small>${esc(PEOPLE[id].role)}</small>`) + `<div class="chat">
         ${done.length > shown.length ? `<p class="chat-note">これより前に ${done.length - shown.length} 件の依頼を果たした</p>` : ''}
-        ${past}${open || (done.length ? '' : '<p class="empty">いまは頼みごとはありません</p>')}</div>`;
+        ${past}${open || (done.length ? '' : '<p class="empty">いまは頼みごとはありません</p>')}</div>
+        ${composer(act.find(goalReady))}</div>`;
 }
 function renderGoals() {
     if (msgThread) return renderThread(msgThread);
@@ -1024,7 +1032,7 @@ function onAct(btn) {
     switch (act) {
         case 'gate': openGate = id === 'deep' ? 'deep' : Number(id); changed = false; break;
         case 'app': openApp(id); return;
-        case 'thread': msgThread = id || null; $('view').scrollTop = 0; changed = false; break;
+        case 'thread': msgThread = id || null; $('view').scrollTop = 0; if (msgThread) scrollChatEnd(); changed = false; break;
         case 'home': openApp('home'); return;
         case 'hero': openHeroPicker(); changed = false; break;
         case 'history': $('appVersion').click(); return;
@@ -1071,7 +1079,7 @@ function onAct(btn) {
         case 'deepconv': if (convertDeep()) toast('素質 +1', 'good'); break;
         case 'breset': if (confirm('訓練をすべてやり直します。素質はすべて戻ります。よろしいですか？')) { resetBoard(); boardSel = null; } break;
         case 'craft': { const w = craftWeapon(id); if (w) toast(`${esc(WEAPON_BY_ID[id].name)}を作った`, 'good'); break; }
-        case 'goal': { const g = claimGoal(id); if (g) toast(`依頼「${esc(g.title)}」を達成<br>${esc(rewardText(g.reward))}`, 'good'); break; }
+        case 'goal': { const g = claimGoal(id); scrollChatEnd(); if (g) toast(`依頼「${esc(g.title)}」を達成<br>${esc(rewardText(g.reward))}`, 'good'); break; }
         case 'story': showAllStory(); changed = false; break;
         default: changed = false;
     }
