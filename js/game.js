@@ -1,7 +1,7 @@
 // ゲームの中身: 状態・戦い・落とし物・レイド・武器の強化・保存
 'use strict';
 
-const APP_VERSION = '3.14';
+const APP_VERSION = '3.15';
 const SAVE_VERSION = 2;
 const AUTO_MS = 600;           // オートで 1 回動くまでの間
 const AUTO_CATCHUP = 6000;     // 裏に回っていた分をまとめて動かす上限の回数
@@ -913,7 +913,7 @@ function chatReport(who, now = Date.now()) {
     const g = c && c.goal && claimGoal(c.goal);
     if (!g) return null;
     chatPush(c, { t: now, me: 1, g: g.id });
-    chatPush(c, { t: now + 1, text: pick(CHAT[who].thanks), r: g.reward });
+    chatPush(c, { t: now + 1, text: pick(CHAT[who].thanks[g.type]), r: g.reward });
     c.goal = null;
     c.next = now + rnd(...CHAT_GOAL_WAIT) * 1000;
     return g;
