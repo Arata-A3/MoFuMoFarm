@@ -659,3 +659,28 @@ h3.sub { font-size: 13px; color: var(--muted); margin: 14px 0 6px; font-weight: 
 .own.on { color: var(--good); }
 .shop-item .btn-row { justify-content: flex-end; margin: 0; }
 .chip.perk { padding: 2px 10px; background: var(--accent-soft); color: var(--accent); font-weight: 700; }
+
+/* 持ち物 */
+.pills { display: flex; gap: 4px; padding: 3px; margin-bottom: 10px; background: var(--panel2); border-radius: 12px; }
+.pills button { flex: 1; border: none; background: none; border-radius: 9px; padding: 7px 4px; font-size: 14px; font-weight: 700; color: var(--muted); }
+.pills button.sel { background: var(--panel); color: var(--text); box-shadow: 0 1px 3px rgba(0, 0, 0, .15); }
+.loadout { gap: 10px; }
+.lo-head { display: flex; align-items: center; justify-content: space-between; }
+.loadouts { display: flex; gap: 6px; }
+.loadouts button { width: 34px; height: 34px; border-radius: 50%; border: 2px solid var(--line); background: var(--tile); font-weight: 700; }
+.loadouts button.sel { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+.lo-body { display: flex; gap: 12px; align-items: stretch; }
+.lo-main { display: flex; flex-direction: column; gap: 3px; width: 112px; flex-shrink: 0; }
+.lo-main > small, .lo-stats small { font-size: 11px; color: var(--muted); }
+.lo-main .wtile { flex: 1; }
+.lo-stats { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; justify-content: center; }
+.lo-stats .stat-main b { font-size: 26px; }
+.lo-big, .lo-small { display: grid; gap: 6px; }
+.lo-big { grid-template-columns: 1fr 1fr; }
+.lo-small { grid-template-columns: repeat(auto-fit, minmax(54px, 1fr)); }
+.lo-small small { white-space: nowrap; }
+.lo-big span, .lo-small span { display: flex; flex-direction: column; line-height: 1.2; background: var(--tile); border-radius: 10px; padding: 5px 8px; min-width: 0; }
+.lo-big b { font-size: 17px; }
+.lo-small span { padding: 4px 6px; }
+.lo-small b { font-size: 13px; white-space: nowrap; }
+@media (max-width: 360px) { .lo-main { width: 96px; } .lo-body { gap: 8px; } .lo-stats .stat-main b { font-size: 22px; } }

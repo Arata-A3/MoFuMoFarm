@@ -400,18 +400,20 @@ function renderGrid() {
     const g = grid();
     const slots = state.slots;
     const main = winst(g.main);
-    let html = `<div class="seg">${state.grids.map((_, i) => `<button class="${state.grid === i ? 'sel' : ''}" data-act="gridset" data-id="${i}">編成 ${i + 1}</button>`).join('')}</div>`;
-    html += `<div class="card stats">
-        ${powerHead(st)}
-        <dl class="statl"><dt>攻撃</dt><dd>${fmt(st.atk)}</dd><dt>体力</dt><dd>${fmt(st.hp)}</dd><dt>二回攻撃</dt><dd>${pct(st.da)}</dd><dt>三回攻撃</dt><dd>${pct(st.ta)}</dd><dt>会心</dt><dd>${pct(st.crit)}</dd><dt>奥義ダメージ</dt><dd>+${pct(st.ougi)}</dd></dl>
-        <p class="muted">メインの武器の属性があなたの属性になります。スキルは同じ属性の武器の分だけ効きます。</p>
-    </div>`;
-    html += `<h3 class="sub">武器 ${1 + g.subs.length}/${slots}</h3><div class="wgrid">`;
-    html += main ? weaponTile(main, 'slotmain', '<span class="slot-tag">メイン</span>') : `<button class="wtile empty" data-act="slotmain">メイン</button>`;
+    const sets = state.grids.map((_, i) => `<button class="${state.grid === i ? 'sel' : ''}" data-act="gridset" data-id="${i}" aria-label="編成 ${i + 1}">${i + 1}</button>`).join('');
+    const mainBtn = main ? weaponTile(main, 'slotmain') : `<button class="wtile empty" data-act="slotmain">${icon('up')}<span>選ぶ</span></button>`;
+    const small = [['二回', pct(st.da)], ['三回', pct(st.ta)], ['会心', pct(st.crit)], ['奥義', `+${pct(st.ougi)}`]];
+    let html = `<div class="card loadout">
+        <div class="lo-head"><b>編成</b><div class="loadouts">${sets}</div></div>
+        <div class="lo-body"><div class="lo-main"><small>メイン</small>${mainBtn}</div>
+            <div class="lo-stats"><div class="stat-main">${elMark(st.el)}<div><small>戦力</small><b>${fmt(power(st))}</b></div></div>
+            <div class="lo-big"><span><small>攻撃</small><b>${fmt(st.atk)}</b></span><span><small>体力</small><b>${fmt(st.hp)}</b></span></div>
+            <div class="lo-small">${small.map(([n, v]) => `<span><small>${n}</small><b>${v}</b></span>`).join('')}</div></div></div></div>`;
+    html += `<h3 class="sub">サブ ${g.subs.length}/${slots - 1}</h3><div class="wgrid">`;
     g.subs.forEach((u) => { const s = winst(u); if (s) html += weaponTile(s, 'slotsub', WEAPON_BY_ID[s.id].el === st.el ? '' : '<span class="slot-tag off">属性違い</span>'); });
     for (let i = g.subs.length + 1; i < slots; i++) html += `<button class="wtile empty" data-act="slotsub" data-id="">${icon('up')}<span>空き</span></button>`;
-    if (slots < slotCap()) html += `<button class="wtile empty buy" data-act="buyslot" ${state.yen >= slotCost(slots) ? '' : 'disabled'}>${icon('up')}<span>携行許可を申請</span><small>手数料</small>${yen(slotCost(slots))}</button>`;
-    else if (slots < SLOT_MAX) html += `<div class="wtile empty buy locked">${icon('lock')}<span>ランク ${HUNTER_RANKS[permitRank(slots + 1)]} で申請できる</span></div>`;
+    if (slots < slotCap()) html += `<button class="wtile empty buy" data-act="buyslot" ${state.yen >= slotCost(slots) ? '' : 'disabled'}>${icon('up')}<span>携行許可</span>${yen(slotCost(slots))}</button>`;
+    else if (slots < SLOT_MAX) html += `<div class="wtile empty buy locked">${icon('lock')}<span>ランク ${HUNTER_RANKS[permitRank(slots + 1)]} で申請</span></div>`;
     html += `</div>`;
     return html;
 }
@@ -507,14 +509,14 @@ const RAR_ORDER = { SSR: 4, SR: 3, R: 2, N: 1 };
 const sortWeapons = (list) => list.slice().sort((a, b) => RAR_ORDER[WEAPON_BY_ID[b.id].rar] - RAR_ORDER[WEAPON_BY_ID[a.id].rar] || WEAPON_BY_ID[b.id].tier - WEAPON_BY_ID[a.id].tier || b.lv - a.lv || a.uid - b.uid);
 function renderBag() {
     const tabs = [['grid', '編成'], ['weapons', `武器 ${state.weapons.length}`], ['items', '素材']];
-    let html = `<div class="seg">${tabs.map(([id, n]) => `<button class="${bagTab === id ? 'sel' : ''}" data-act="bagtab" data-id="${id}">${n}</button>`).join('')}</div>`;
+    let html = `<div class="pills">${tabs.map(([id, n]) => `<button class="${bagTab === id ? 'sel' : ''}" data-act="bagtab" data-id="${id}">${n}</button>`).join('')}</div>`;
     if (bagTab === 'grid') html += renderGrid();
     else if (bagTab === 'weapons') {
         html += `<div class="wgrid">${sortWeapons(state.weapons).map((w) => weaponTile(w, 'weapon', inGrid(w.uid) ? '<span class="slot-tag">編成中</span>' : '')).join('')}</div>
             <button class="btn ghost" data-act="sellN">${icon('trash')}<span>強くしていない N の武器をまとめて売る</span></button>`;
     } else {
         const ids = ITEMS.filter((it) => have(it.id) > 0).map((it) => it.id);
-        html += `<div class="hero-say">${personArt('miyauchi')}<p>宮内の買取カウンターだよ。相場は日ごとに変わるから、高い日に売りな。</p></div>`;
+        html += `<div class="hero-say">${personArt('miyauchi')}<p>相場は日ごとに変わる。高い日に売りな。</p></div>`;
         html += ids.length ? `<div class="grid">${ids.map((id) => `<button class="tile r${ITEM_BY_ID[id].rarity}" data-act="item" data-id="${id}">${itemArt(id)}<span>${esc(ITEM_BY_ID[id].name)}</span><b>${fmt(have(id))}</b></button>`).join('')}</div>` : '<p class="empty">まだ何も持っていません</p>';
     }
     return html;
