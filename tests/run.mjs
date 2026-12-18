@@ -512,6 +512,23 @@ test('鍛冶と目標: 素材で武器を作り、目標の報酬を受け取れ
         ok(document.querySelector('.thread-head .friend .bar') && document.querySelector('.chat-note.up'), '友好度のゲージと段階の知らせ');
         state.chat.hayase.talk = null; state.chat.hayase.used = [0, 1, 2, 3, 4]; state.chat.hayase.talkAt = 0; chatTick(Date.now());
         ok(state.chat.hayase.talk >= CHAT.hayase.talks.length, '親しくなると新しい話をする');
+        // 恋人: 親友になると告白が届き、待ってもらうともう一度、受けると恋人。恋人は 1 人まで
+        const hc = state.chat.hayase;
+        hc.talk = null; addFriend('hayase', FRIEND_LV[FRIEND_LV.length - 1], Date.now()); hc.talkAt = 0; chatTick(Date.now());
+        eq(hc.talk, 'confess', '親友になると告白が届く');
+        renderView(); eq(document.querySelectorAll('[data-act=chatreply]').length, 2, '告白の返事も 2 つから選ぶ');
+        chatReply('hayase', 1); hc.talkAt = 0; chatTick(Date.now());
+        ok(hc.talk !== 'confess' && !hc.love, '待ってもらうと、すぐには届かない');
+        hc.talk = null; hc.confessAt = 0; hc.talkAt = 0; chatTick(Date.now());
+        eq(hc.talk, 'confess', '時間がたつともう一度届く');
+        chatReply('hayase', 0);
+        eq(friendLv('hayase'), FRIEND_LOVE, '受けると恋人');
+        ok(hc.log.some(e => e.up === FRIEND_LOVE), '恋人になった知らせと贈り物');
+        state.story.out1 = true; chatTick(Date.now()); state.chat.kanamura.talk = null; addFriend('kanamura', 1000, Date.now()); state.chat.kanamura.talkAt = 0; chatTick(Date.now());
+        ok(state.chat.kanamura.talk !== 'confess', '恋人がいるとほかの人からは告白が届かない');
+        hc.talk = null; hc.used = talkList('hayase').map((_, i) => i).slice(0, CHAT.hayase.talks.length + CHAT.hayase.talks2.length); hc.talkAt = 0; chatTick(Date.now());
+        ok(hc.talk >= CHAT.hayase.talks.length + CHAT.hayase.talks2.length, '恋人だけの話をする');
+        renderView(); ok(document.querySelectorAll('[data-act=chatreply]').length === 2, '恋人の話にも返事できる');
         const back = mergeState(JSON.parse(JSON.stringify(state)));
         eq(JSON.stringify(back.chat), JSON.stringify(state.chat), '会話は保存して戻せる');
     `);

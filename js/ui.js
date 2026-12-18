@@ -588,7 +588,7 @@ function composer(who) {
     const c = state.chat[who], g = chatGoal(who);
     const row = (attrs, text, label) => `<button class="composer" ${attrs} aria-label="${label}"><span class="draft">${esc(text)}</span><span class="send">${icon('send')}</span></button>`;
     if (c.talk !== null) {
-        const pairs = c.talk === 'greet' ? CHAT[who].greet[1] : CHAT[who].talks[c.talk][1];
+        const pairs = talkPairs(who, c.talk);
         return `<div class="composer-bar">${pairs.map((p, i) => row(`data-act="chatreply" data-who="${who}" data-id="${i}" data-key="cr-${who}-${c.log.length}-${i}"`, chatName(p[0]), '返事を送る')).join('')}</div>`;
     }
     if (g && goalReady(g)) return `<div class="composer-bar">${row(`data-act="goal" data-who="${who}" data-key="cp-${g.id}"`, GOAL_REPORT[g.type](g.n), '報告を送る')}</div>`;
@@ -625,7 +625,7 @@ function renderThread(id) {
         }
         if (e.r) extra = `<small class="got">${icon('check')}<span>${esc(rewardText(e.r))} を受け取った</span></small>`;
         if (e.like) extra = `<small class="like">${icon('heart')}<span>うれしそう</span></small>`;
-        const up = e.up ? `<p class="chat-note up">${icon('heart')}<span>友好度が${FRIEND_NAMES[e.up]}に上がった</span></p>` : '';
+        const up = e.up ? `<p class="chat-note up">${icon('heart')}<span>${e.up === FRIEND_LOVE ? '恋人になった' : `友好度が${FRIEND_NAMES[e.up]}に上がった`}</span></p>` : '';
         return up + `<div class="bubble-row" ${key}>${personArt(id)}<div class="bubble"><span>${esc(entryText(e))}</span>${extra}</div></div>`;
     }).join('');
     return `<div class="thread-wrap">` + head(`${esc(PEOPLE[id].name)}<small>${esc(PEOPLE[id].role)}</small>${friendBar(id)}`) + `<div class="chat">
