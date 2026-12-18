@@ -603,7 +603,9 @@ function friendBar(who) {
     const perk = CHAT[who].perk;
     const pct = (v) => `${Math.round(v * 100)}%`;
     const perks = lv ? `${perk.label} ${pct(perk.per * lv)}・依頼の報酬の上乗せ ${pct(FRIEND_REWARD * lv)}` : `${FRIEND_NAMES[1]}になると${perk.label}`;
-    return `<span class="friend"><span class="friend-lv">${icon('heart')}<b>${FRIEND_NAMES[lv]}</b></span>${bar(ratio, 'thin')}</span><small class="friend-perk">${esc(perks)}</small>`;
+    const name = c.ex ? '元恋人' : FRIEND_NAMES[lv];
+    const leave = c.love ? `<button class="btn ghost sm friend-leave" data-act="breakup" data-who="${who}">別れる</button>` : '';
+    return `<span class="friend"><span class="friend-lv${c.ex ? ' ex' : ''}">${icon('heart')}<b>${name}</b></span>${bar(ratio, 'thin')}</span><small class="friend-perk">${esc(perks)}</small>${leave}`;
 }
 function renderThread(id) {
     const now = Date.now();
@@ -625,7 +627,7 @@ function renderThread(id) {
         }
         if (e.r) extra = `<small class="got">${icon('check')}<span>${esc(rewardText(e.r))} を受け取った</span></small>`;
         if (e.like) extra = `<small class="like">${icon('heart')}<span>うれしそう</span></small>`;
-        const up = e.up ? `<p class="chat-note up">${icon('heart')}<span>${e.up === FRIEND_LOVE ? '恋人になった' : `友好度が${FRIEND_NAMES[e.up]}に上がった`}</span></p>` : '';
+        const up = e.ex ? `<p class="chat-note">別れた</p>` : e.up ? `<p class="chat-note up">${icon('heart')}<span>${e.up === FRIEND_LOVE ? '恋人になった' : `友好度が${FRIEND_NAMES[e.up]}に上がった`}</span></p>` : '';
         return up + `<div class="bubble-row" ${key}>${personArt(id)}<div class="bubble"><span>${esc(entryText(e))}</span>${extra}</div></div>`;
     }).join('');
     return `<div class="thread-wrap">` + head(`${esc(PEOPLE[id].name)}<small>${esc(PEOPLE[id].role)}</small>${friendBar(id)}`) + `<div class="chat">
@@ -1092,6 +1094,9 @@ function onAct(btn) {
         case 'deepconv': if (convertDeep()) toast('素質 +1', 'good'); break;
         case 'breset': if (confirm('訓練をすべてやり直します。素質はすべて戻ります。よろしいですか？')) { resetBoard(); boardSel = null; } break;
         case 'craft': { const w = craftWeapon(id); if (w) toast(`${esc(WEAPON_BY_ID[id].name)}を作った`, 'good'); break; }
+        case 'breakup':
+            if (!confirm(`${PEOPLE[btn.dataset.who].name}さんと別れます。よろしいですか？`)) return;
+            breakUp(btn.dataset.who); scrollChatEnd(); break;
         case 'chatreply': chatReply(btn.dataset.who, Number(id)); scrollChatEnd(); break;
         case 'goal': { const g = chatReport(btn.dataset.who); scrollChatEnd(); if (g) toast(`依頼「${esc(g.title)}」を達成<br>${esc(rewardText(g.got))}`, 'good'); break; }
         case 'story': showAllStory(); changed = false; break;

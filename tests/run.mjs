@@ -512,7 +512,7 @@ test('鍛冶と目標: 素材で武器を作り、目標の報酬を受け取れ
         ok(document.querySelector('.thread-head .friend .bar') && document.querySelector('.chat-note.up'), '友好度のゲージと段階の知らせ');
         state.chat.hayase.talk = null; state.chat.hayase.used = [0, 1, 2, 3, 4]; state.chat.hayase.talkAt = 0; chatTick(Date.now());
         ok(state.chat.hayase.talk >= CHAT.hayase.talks.length, '親しくなると新しい話をする');
-        // 恋人: 親友になると告白が届き、待ってもらうともう一度、受けると恋人。恋人は 1 人まで
+        // 恋人: 親友になると告白が届き、待ってもらうともう一度、受けると恋人
         const hc = state.chat.hayase;
         hc.talk = null; addFriend('hayase', FRIEND_LV[FRIEND_LV.length - 1], Date.now()); hc.talkAt = 0; chatTick(Date.now());
         eq(hc.talk, 'confess', '親友になると告白が届く');
@@ -524,8 +524,23 @@ test('鍛冶と目標: 素材で武器を作り、目標の報酬を受け取れ
         chatReply('hayase', 0);
         eq(friendLv('hayase'), FRIEND_LOVE, '受けると恋人');
         ok(hc.log.some(e => e.up === FRIEND_LOVE), '恋人になった知らせと贈り物');
-        state.story.out1 = true; chatTick(Date.now()); state.chat.kanamura.talk = null; addFriend('kanamura', 1000, Date.now()); state.chat.kanamura.talkAt = 0; chatTick(Date.now());
-        ok(state.chat.kanamura.talk !== 'confess', '恋人がいるとほかの人からは告白が届かない');
+        state.story.out1 = true; chatTick(Date.now()); state.chat.kanamura.talk = null; state.chat.kanamura.next = Date.now() + 1e9; addFriend('kanamura', 1000, Date.now()); state.chat.kanamura.talkAt = 0; chatTick(Date.now());
+        eq(state.chat.kanamura.talk, 'confess', '恋人がいてもほかの人から告白が届く');
+        chatReply('kanamura', 0); eq(friendLv('kanamura'), FRIEND_LOVE, '恋人は何人でもよい');
+        // 別れると元恋人になり、そっけなくなる。親友の分まで戻すと、よりを戻せる
+        msgThread = 'kanamura'; renderView();
+        window.confirm = () => true; document.querySelector('[data-act=breakup]').click();
+        const kc = state.chat.kanamura;
+        ok(!kc.love && kc.ex && friendLv('kanamura') < FRIEND_LOVE, '別れると元恋人');
+        ok(document.querySelector('.friend-lv.ex') && !document.querySelector('[data-act=breakup]'), '元恋人の表示');
+        const nt = CHAT.kanamura.talks.length + CHAT.kanamura.talks2.length + CHAT.kanamura.talks3.length;
+        kc.talkAt = 0; chatTick(Date.now()); ok(kc.talk >= nt, '元恋人はそっけない話をする');
+        renderView(); eq(document.querySelectorAll('[data-act=chatreply]').length, 2, 'そっけない話にも返事できる');
+        chatReply('kanamura', 0);
+        const whetK = have('whet'); addFriend('kanamura', 1000, Date.now()); eq(have('whet'), whetK, '元恋人は段階の贈り物をくれない');
+        kc.talkAt = 0; chatTick(Date.now()); eq(kc.talk, 'reunion', '親友の分まで戻すと、よりを戻す話が届く');
+        chatReply('kanamura', 0); ok(kc.love && !kc.ex && friendLv('kanamura') === FRIEND_LOVE, 'よりを戻すと恋人');
+        breakUp('kanamura'); msgThread = 'hayase';
         hc.talk = null; hc.used = talkList('hayase').map((_, i) => i).slice(0, CHAT.hayase.talks.length + CHAT.hayase.talks2.length); hc.talkAt = 0; chatTick(Date.now());
         ok(hc.talk >= CHAT.hayase.talks.length + CHAT.hayase.talks2.length, '恋人だけの話をする');
         renderView(); ok(document.querySelectorAll('[data-act=chatreply]').length === 2, '恋人の話にも返事できる');
@@ -855,6 +870,8 @@ if (process.env.SHOTS) {
                 await run(`openApp('msg'); msgThread = 'offer'; renderView();`); await sleep(150); await shot(`${tag}-${theme}-offer`);
                 await run(`state.chat = {}; state.story.reg = true; const t0 = Date.now() - 1e6; chatTick(t0); chatReply('hayase', 0, t0 + 10); state.chat.hayase.next = 0; chatTick(t0 + 20); chatReport('hayase', t0 + 30); state.chat.hayase.next = 0; state.chat.hayase.talkAt = 0; chatTick(t0 + 40); chatReply('hayase', 1, t0 + 50); state.chat.hayase.next = 0; state.chat.hayase.talkAt = 0; chatTick(t0 + 60); state.chat.hayase.talkAt = 0; state.chat.hayase.talk = null; chatTick(t0 + 70); addFriend('hayase', 12, t0 + 80); msgThread = 'hayase'; renderView(); scrollChatEnd();`); await sleep(150); await shot(`${tag}-${theme}-thread`);
                 await run(`state.story.out1 = true; chatTick(Date.now()); msgThread = 'kanamura'; renderView();`); await sleep(150); await shot(`${tag}-${theme}-thread2`);
+                await run(`const k = state.chat.kanamura; k.talk = null; k.love = 1; renderView(); scrollChatEnd();`); await sleep(150); await shot(`${tag}-${theme}-thread-love`);
+                await run(`breakUp('kanamura'); renderView(); scrollChatEnd();`); await sleep(150); await shot(`${tag}-${theme}-thread-ex`);
                 await run(`msgThread = null; renderView();`); await sleep(150); await shot(`${tag}-${theme}-threads`);
                 await run(`startFrom({ kind: 'exam', r: 3 }); for (let i = 0; i < 2; i++) act('attack'); renderAll();`); await sleep(150); await shot(`${tag}-${theme}-exam`);
                 await run(`battle.enemy.hp = 1; act('attack'); renderAll();`); await sleep(350); await shot(`${tag}-${theme}-pass`);
