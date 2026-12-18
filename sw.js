@@ -1,7 +1,9 @@
 // オフラインでも遊べるようにするサービスワーカー。
 // ページ類はネットワーク優先（ブラウザの保存分を使わずに取る）で、つながらないときだけ保存分を返す。
-const CACHE = 'mofumofarm-v2.1';
+importScripts('js/portraits.js');
+const CACHE = 'mofumofarm-v2.2';
 const FILES = [
+  'js/portraits.js',
   './',
   'index.html',
   'css/style.css',
@@ -18,7 +20,8 @@ const FILES = [
   'icon.svg',
   'icon-192.png',
   'icon-512.png',
-  'apple-touch-icon.png'
+  'apple-touch-icon.png',
+  ...self.PORTRAITS.map((n) => `img/people/${n}.webp`)
 ];
 
 self.addEventListener('install', (e) => {

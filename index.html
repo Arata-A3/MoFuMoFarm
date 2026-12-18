@@ -6,9 +6,9 @@
 <title>モフモファーム</title>
 <meta name="description" content="突然現れたダンジョンに巻き込まれ、武器を拾って鍛え、レイドに挑んで最強を目指すゲーム。">
 <meta name="theme-color" content="#1b2030">
-<link rel="icon" href="icon.svg?v=2.1" type="image/svg+xml">
-<link rel="apple-touch-icon" href="apple-touch-icon.png?v=2.1">
-<link rel="manifest" href="manifest.webmanifest?v=2.1">
+<link rel="icon" href="icon.svg?v=2.2" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon.png?v=2.2">
+<link rel="manifest" href="manifest.webmanifest?v=2.2">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="MoFuMoFarm">
 <meta property="og:title" content="モフモファーム">
@@ -23,15 +23,15 @@
 // 選んだ明るさを描画の前に当てる（読み込み中のちらつきを防ぐ）
 try { const t = localStorage.getItem('mofumofarm_theme'); if (t === 'light' || t === 'dark') document.documentElement.setAttribute('data-theme', t); } catch (e) { }
 </script>
-<link rel="stylesheet" href="css/style.css?v=2.1">
+<link rel="stylesheet" href="css/style.css?v=2.2">
 </head>
 <body>
 <div id="app">
     <header class="top">
         <div class="brand">
-            <img class="logo" src="icon.svg?v=2.1" alt="">
+            <img class="logo" src="icon.svg?v=2.2" alt="">
             <h1>MoFuMoFarm</h1>
-            <span id="appVersion" class="ver">v2.1</span>
+            <span id="appVersion" class="ver">v2.2</span>
         </div>
         <div id="topStatus" class="status"></div>
         <button id="settingsBtn" class="icon-btn" aria-label="設定"><span data-icon="gear"></span></button>
@@ -41,7 +41,8 @@ try { const t = localStorage.getItem('mofumofarm_theme'); if (t === 'light' || t
     <nav class="tabs" role="tablist">
         <button data-tab="explore" role="tab"><span data-icon="door"></span><span>探索</span></button>
         <button data-tab="raid" role="tab"><span data-icon="raid"></span><span>レイド</span><b id="raidBadge" class="badge" hidden></b></button>
-        <button data-tab="grid" role="tab"><span data-icon="grid"></span><span>編成</span><i id="freeDot" class="dot" hidden></i></button>
+        <button data-tab="grid" role="tab"><span data-icon="grid"></span><span>編成</span></button>
+        <button data-tab="board" role="tab"><span data-icon="board"></span><span>能力</span><i id="freeDot" class="dot" hidden></i></button>
         <button data-tab="smith" role="tab"><span data-icon="hammer"></span><span>鍛冶</span></button>
         <button data-tab="bag" role="tab"><span data-icon="bag"></span><span>持ち物</span></button>
         <button data-tab="goals" role="tab"><span data-icon="flag"></span><span>目標</span><b id="goalsBadge" class="badge" hidden></b></button>
@@ -54,15 +55,18 @@ try { const t = localStorage.getItem('mofumofarm_theme'); if (t === 'light' || t
 <dialog id="storyDialog" class="dlg story-dlg"></dialog>
 <dialog id="settingsDialog" class="dlg"></dialog>
 <dialog id="syncDialog" class="dlg"></dialog>
+<dialog id="heroDialog" class="dlg"></dialog>
 <div id="toast" class="toast" popover="manual" role="status" aria-live="polite"></div>
+<div id="powerToast" class="ptoast" popover="manual" role="status" aria-live="polite"></div>
 <input id="fileInput" type="file" accept=".txt,text/plain" hidden>
-<script src="js/version-history.js?v=2.1"></script>
-<script src="js/save-store.js?v=2.1"></script>
-<script src="js/data.js?v=2.1"></script>
-<script src="js/icons.js?v=2.1"></script>
-<script src="js/game.js?v=2.1"></script>
-<script src="lib/qrcode.js?v=2.1"></script>
-<script src="js/sync.js?v=2.1"></script>
-<script src="js/ui.js?v=2.1"></script>
+<script src="js/version-history.js?v=2.2"></script>
+<script src="js/save-store.js?v=2.2"></script>
+<script src="js/data.js?v=2.2"></script>
+<script src="js/portraits.js?v=2.2"></script>
+<script src="js/icons.js?v=2.2"></script>
+<script src="js/game.js?v=2.2"></script>
+<script src="lib/qrcode.js?v=2.2"></script>
+<script src="js/sync.js?v=2.2"></script>
+<script src="js/ui.js?v=2.2"></script>
 </body>
 </html>

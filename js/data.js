@@ -276,7 +276,7 @@ const CHARGE_GAIN = [10, 22, 37]; // 一回・二回・三回攻撃で溜まる�
 const RANK_MAX = 300;
 const rankExpNeed = (r) => Math.round(20 * Math.pow(r, 1.8));
 const gridSlots = (rank) => Math.min(10, 3 + Math.floor(rank / 6));
-const abilSlots = (rank) => (rank >= 30 ? 4 : rank >= 10 ? 3 : 2);
+const ABIL_SLOTS = 2;
 const POTIONS = 2;
 const POTION_HEAL = 0.4;
 const GRID_SETS = 3;
@@ -285,39 +285,64 @@ const GRID_SETS = 3;
 // lv は 1〜5。v(lv) が効き目の数
 const ABIL_MAX = 5;
 const ABILITIES = [
-    { id: 'slash', name: '斬撃', rank: 1, cd: 4, kind: 'dmg', v: (l) => 3 + 0.5 * (l - 1), desc: (v) => `攻撃の ${v} 倍のダメージ` },
-    { id: 'focus', name: '集中', rank: 3, cd: 6, kind: 'buff', key: 'atk', turns: 3, v: (l) => 0.3 + 0.05 * (l - 1), desc: (v) => `3 ターンのあいだ攻撃 +${Math.round(v * 100)}%` },
-    { id: 'aid', name: '応急手当', rank: 5, cd: 5, kind: 'heal', v: (l) => 0.25 + 0.05 * (l - 1), desc: (v) => `体力を ${Math.round(v * 100)}% 回復` },
-    { id: 'dodge', name: '見切り', rank: 8, cd: 6, kind: 'buff', key: 'cut', turns: 2, v: (l) => 0.5 + 0.05 * (l - 1), desc: (v) => `2 ターンのあいだ受けるダメージ -${Math.round(v * 100)}%` },
-    { id: 'combo', name: '連撃', rank: 12, cd: 6, kind: 'buff', key: 'combo', turns: 1, v: (l) => 1 + 0.1 * (l - 1), desc: (v) => `次の攻撃は必ず三回攻撃。ダメージ ${Math.round(v * 100)}%` },
-    { id: 'weak', name: '弱点看破', rank: 15, cd: 6, kind: 'debuff', key: 'vuln', turns: 3, v: (l) => 0.2 + 0.04 * (l - 1), desc: (v) => `3 ターンのあいだ敵の受けるダメージ +${Math.round(v * 100)}%` },
-    { id: 'spirit', name: '気合', rank: 20, cd: 6, kind: 'charge', v: (l) => 40 + 10 * (l - 1), desc: (v) => `奥義ゲージ +${v}%` },
-    { id: 'glare', name: '威圧', rank: 25, cd: 7, kind: 'debuff', key: 'weaken', turns: 3, v: (l) => 0.2 + 0.04 * (l - 1), desc: (v) => `3 ターンのあいだ敵の攻撃 -${Math.round(v * 100)}%` },
-    { id: 'drain', name: '吸命', rank: 30, cd: 6, kind: 'drain', v: (l) => 2 + 0.3 * (l - 1), desc: (v) => `攻撃の ${v.toFixed(1)} 倍のダメージ。与えた分の 3 割を回復` },
-    { id: 'guard', name: '絶対防御', rank: 40, cd: 8, kind: 'buff', key: 'guard', turns: 1, cdLv: true, v: () => 1, desc: () => '次の敵の攻撃を受けない' },
-    { id: 'stall', name: '足止め', rank: 50, cd: 7, kind: 'stall', cdLv: true, v: () => 1, desc: () => '敵の大技までのターンを 1 つ戻す' },
-    { id: 'finisher', name: '必殺', rank: 60, cd: 9, kind: 'dmg', v: (l) => 8 + 1.5 * (l - 1), desc: (v) => `攻撃の ${v} 倍のダメージ` },
-    { id: 'awaken', name: '覚醒', rank: 80, cd: 12, kind: 'buff', key: 'awaken', turns: 4, v: (l) => 0.5 + 0.1 * (l - 1), desc: (v) => `4 ターンのあいだ攻撃 +${Math.round(v * 100)}%、二回・三回攻撃が出やすくなる` },
+    { id: 'slash', name: '斬撃', cd: 4, kind: 'dmg', v: (l) => 3 + 0.5 * (l - 1), desc: (v) => `攻撃の ${v} 倍のダメージ` },
+    { id: 'focus', name: '集中', cd: 6, kind: 'buff', key: 'atk', turns: 3, v: (l) => 0.3 + 0.05 * (l - 1), desc: (v) => `3 ターンのあいだ攻撃 +${Math.round(v * 100)}%` },
+    { id: 'aid', name: '応急手当', cd: 5, kind: 'heal', v: (l) => 0.25 + 0.05 * (l - 1), desc: (v) => `体力を ${Math.round(v * 100)}% 回復` },
+    { id: 'dodge', name: '見切り', cd: 6, kind: 'buff', key: 'cut', turns: 2, v: (l) => 0.5 + 0.05 * (l - 1), desc: (v) => `2 ターンのあいだ受けるダメージ -${Math.round(v * 100)}%` },
+    { id: 'combo', name: '連撃', cd: 6, kind: 'buff', key: 'combo', turns: 1, v: (l) => 1 + 0.1 * (l - 1), desc: (v) => `次の攻撃は必ず三回攻撃。ダメージ ${Math.round(v * 100)}%` },
+    { id: 'weak', name: '弱点看破', cd: 6, kind: 'debuff', key: 'vuln', turns: 3, v: (l) => 0.2 + 0.04 * (l - 1), desc: (v) => `3 ターンのあいだ敵の受けるダメージ +${Math.round(v * 100)}%` },
+    { id: 'spirit', name: '気合', cd: 6, kind: 'charge', v: (l) => 40 + 10 * (l - 1), desc: (v) => `奥義ゲージ +${v}%` },
+    { id: 'glare', name: '威圧', cd: 7, kind: 'debuff', key: 'weaken', turns: 3, v: (l) => 0.2 + 0.04 * (l - 1), desc: (v) => `3 ターンのあいだ敵の攻撃 -${Math.round(v * 100)}%` },
+    { id: 'drain', name: '吸命', cd: 6, kind: 'drain', v: (l) => 2 + 0.3 * (l - 1), desc: (v) => `攻撃の ${v.toFixed(1)} 倍のダメージ。与えた分の 3 割を回復` },
+    { id: 'guard', name: '絶対防御', cd: 8, kind: 'buff', key: 'guard', turns: 1, cdLv: true, v: () => 1, desc: () => '次の敵の攻撃を受けない' },
+    { id: 'stall', name: '足止め', cd: 7, kind: 'stall', cdLv: true, v: () => 1, desc: () => '敵の大技までのターンを 1 つ戻す' },
+    { id: 'finisher', name: '必殺', cd: 9, kind: 'dmg', v: (l) => 8 + 1.5 * (l - 1), desc: (v) => `攻撃の ${v} 倍のダメージ` },
+    { id: 'awaken', name: '覚醒', cd: 12, kind: 'buff', key: 'awaken', turns: 4, v: (l) => 0.5 + 0.1 * (l - 1), desc: (v) => `4 ターンのあいだ攻撃 +${Math.round(v * 100)}%、二回・三回攻撃が出やすくなる` },
 ];
 const ABIL_BY_ID = Object.fromEntries(ABILITIES.map((a) => [a.id, a]));
 // cdLv の能力は、レベルで待ちのターンが短くなる
 const abilCd = (a, lv) => (a.cdLv ? Math.max(3, a.cd - (lv - 1)) : a.cd);
 const abilLvCost = (lv) => ({ awk: lv * 3, yen: 1000 * lv * lv });
 
-// ---------- 修練 ----------
-const MASTERY = [
-    { id: 'atk', name: '攻撃', max: 25, per: 0.02, desc: (v) => `攻撃 +${Math.round(v * 100)}%` },
-    { id: 'hp', name: '体力', max: 25, per: 0.03, desc: (v) => `体力 +${Math.round(v * 100)}%` },
-    { id: 'da', name: '二回攻撃', max: 15, per: 0.01, desc: (v) => `二回攻撃 +${Math.round(v * 100)}%` },
-    { id: 'ta', name: '三回攻撃', max: 15, per: 0.005, desc: (v) => `三回攻撃 +${(v * 100).toFixed(1)}%` },
-    { id: 'crit', name: '会心', max: 15, per: 0.01, desc: (v) => `会心 +${Math.round(v * 100)}%` },
-    { id: 'ougi', name: '奥義', max: 15, per: 0.05, desc: (v) => `奥義ダメージ +${Math.round(v * 100)}%` },
-    { id: 'def', name: '防御', max: 15, per: 0.01, desc: (v) => `受けるダメージ -${Math.round(v * 100)}%` },
-    { id: 'charge', name: '奥義ゲージ', max: 10, per: 0.03, desc: (v) => `ゲージの溜まり +${Math.round(v * 100)}%` },
-    { id: 'potion', name: '回復薬', max: 2, per: 1, desc: (v) => `回復薬 +${v}` },
+// ---------- 能力の盤 ----------
+// 7x7 のマス。真ん中から始めて、持っているマスのとなりを取っていく。
+// 取るのに要る点は、真ん中からの輪の数。数値のマスは、外側ほど効き目が大きい
+const BOARD_N = 7;
+const BOARD_C = 3;
+const BOARD_STATS = {
+    A: { key: 'atk', name: '攻撃', per: 0.03, desc: (v) => `攻撃 +${Math.round(v * 100)}%` },
+    H: { key: 'hp', name: '体力', per: 0.04, desc: (v) => `体力 +${Math.round(v * 100)}%` },
+    C: { key: 'crit', name: '会心', per: 0.01, desc: (v) => `会心 +${Math.round(v * 100)}%` },
+    D: { key: 'da', name: '二回攻撃', per: 0.015, desc: (v) => `二回攻撃 +${+(v * 100).toFixed(1)}%` },
+    T: { key: 'ta', name: '三回攻撃', per: 0.01, desc: (v) => `三回攻撃 +${Math.round(v * 100)}%` },
+    O: { key: 'ougi', name: '奥義', per: 0.06, desc: (v) => `奥義ダメージ +${Math.round(v * 100)}%` },
+    G: { key: 'charge', name: '奥義ゲージ', per: 0.05, desc: (v) => `ゲージの溜まり +${Math.round(v * 100)}%` },
+    F: { key: 'def', name: '防御', per: 0.02, desc: (v) => `受けるダメージ -${Math.round(v * 100)}%` },
+    P: { key: 'potion', name: '回復薬', flat: 1, desc: () => '回復薬 +1' },
+    S: { key: 'slot', name: '能力の枠', flat: 1, desc: () => '付けられる能力 +1' },
+};
+// 1 文字は数値のマス、それ以外は能力の id
+const BOARD_LAYOUT = [
+    ['awaken', 'A', 'C', 'finisher', 'D', 'A', 'T'],
+    ['C', 'dodge', 'A', 'combo', 'A', 'T', 'O'],
+    ['drain', 'C', 'C', 'A', 'D', 'O', 'G'],
+    ['A', 'weak', 'focus', 'slash', 'G', 'spirit', 'O'],
+    ['S', 'H', 'aid', 'H', 'F', 'O', 'G'],
+    ['H', 'P', 'H', 'S', 'F', 'glare', 'O'],
+    ['guard', 'H', 'F', 'P', 'H', 'F', 'stall'],
 ];
-const MASTERY_BY_ID = Object.fromEntries(MASTERY.map((m) => [m.id, m]));
-const masteryCost = (lv) => 1 + Math.floor(lv / 5);
+const boardRing = (x, y) => Math.max(Math.abs(x - BOARD_C), Math.abs(y - BOARD_C));
+const BOARD = [];
+BOARD_LAYOUT.forEach((row, y) => row.forEach((code, x) => {
+    const ring = boardRing(x, y);
+    const key = x + ',' + y;
+    if (BOARD_STATS[code]) {
+        const s = BOARD_STATS[code];
+        BOARD.push({ key, x, y, ring, cost: ring, stat: s.key, name: s.name, val: s.flat || s.per * ring, desc: s.desc(s.flat || s.per * ring) });
+    } else BOARD.push({ key, x, y, ring, cost: ring, abil: code });
+}));
+const BOARD_BY_KEY = Object.fromEntries(BOARD.map((n) => [n.key, n]));
+const BOARD_CENTER = BOARD_C + ',' + BOARD_C;
 const DEEP_PER_POINT = 20;
 
 // ---------- 物語 ----------
@@ -334,11 +359,12 @@ const STORY = {
         ['me', '帰り道、駅前の地下道に入ったとたん、足もとが崩れた。'],
         ['voice', '――適合者を確認。能力を付与します。'],
         ['me', '目の前には泥の塊。手もとには、なぜか鉄パイプ。'],
-    ],
-    in0: [
         ['hayase', '迷宮対策室の早瀬です。生きていたんですね。'],
         ['hayase', 'ゲートの中では、外の武器が効きません。中で拾った物と、あなたの能力だけが頼りです。'],
-        ['hayase', '奥の主を倒せば、ゲートは安定します。お願いできますか。'],
+        ['hayase', '街のあちこちにゲートが開いています。どこから入るかは、あなたに任せます。'],
+    ],
+    in0: [
+        ['me', '駅前の地下道。すべてはここから始まった。'],
     ],
     out0: [
         ['hayase', '本当に倒すなんて。あなたを探索者として登録します。'],
