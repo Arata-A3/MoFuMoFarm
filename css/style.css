@@ -684,3 +684,42 @@ h3.sub { font-size: 13px; color: var(--muted); margin: 14px 0 6px; font-weight: 
 .lo-small span { padding: 4px 6px; }
 .lo-small b { font-size: 13px; white-space: nowrap; }
 @media (max-width: 360px) { .lo-main { width: 96px; } .lo-body { gap: 8px; } .lo-stats .stat-main b { font-size: 22px; } }
+
+/* メッセージ */
+.threads { display: flex; flex-direction: column; background: var(--panel); border: 1.5px solid var(--line); border-radius: 16px; overflow: hidden; margin-bottom: 10px; }
+.thread { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: none; background: none; text-align: left; position: relative; }
+.thread + .thread { border-top: 1px solid var(--line); }
+.thread > .face, .thread > .app-ic { width: 48px; height: 48px; border-radius: 50%; flex-shrink: 0; }
+.thread > .app-ic .ic { width: 24px; height: 24px; }
+.thread-body { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.35; }
+.thread-body b small { font-weight: 400; color: var(--muted); font-size: 11px; margin-left: 6px; }
+.thread-body > small { color: var(--muted); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.thread .badge { position: static; border: none; }
+.thread-back { display: inline-flex; align-items: center; gap: 2px; border: none; background: none; color: var(--accent); font-weight: 700; padding: 4px 0; }
+.thread-name { font-size: 16px; font-weight: 700; text-align: center; margin: -26px 0 10px; pointer-events: none; }
+.thread-name small { display: block; font-size: 11px; font-weight: 400; color: var(--muted); }
+.chat { display: flex; flex-direction: column; gap: 12px; padding: 4px 0 8px; }
+.chat-note { text-align: center; font-size: 12px; color: var(--muted); }
+.bubble-row { display: flex; align-items: flex-end; gap: 8px; }
+.bubble-row > .face { width: 34px; height: 34px; border-radius: 50%; flex-shrink: 0; }
+.bubble { display: flex; flex-direction: column; gap: 4px; max-width: 82%; padding: 9px 12px; border-radius: 18px 18px 18px 4px; background: var(--panel); border: 1px solid var(--line); font-size: 15px; }
+.bubble .who { font-size: 11px; color: var(--muted); }
+.bubble .reward { font-size: 12px; color: var(--muted); }
+.bubble .prog { display: flex; align-items: center; gap: 8px; }
+.bubble .prog .bar { flex: 1; }
+.bubble .prog small { font-size: 11px; color: var(--muted); white-space: nowrap; }
+.reply { display: flex; justify-content: flex-end; margin-top: 6px; }
+.reply .btn { border-radius: 18px 18px 4px 18px; min-height: 36px; padding: 6px 18px; }
+
+/* 速報 */
+.empty .ic { width: 40px; height: 40px; opacity: .5; }
+.news { background: var(--panel); border: 1.5px solid var(--line); border-radius: 18px; overflow: hidden; margin-bottom: 12px; box-shadow: var(--shadow); }
+.news-stage { position: relative; display: grid; place-items: center; height: 150px; background: var(--stage); }
+.news-stage .enemy-art { width: 130px; height: 130px; }
+.news-tag { position: absolute; top: 10px; left: 10px; display: inline-flex; align-items: center; gap: 4px; background: #d2321e; color: #fff; font-size: 12px; font-weight: 700; padding: 3px 10px 3px 7px; border-radius: 6px; }
+.news-tag .ic { width: 14px; height: 14px; }
+.news-evac { position: absolute; bottom: 8px; right: 10px; display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: #ffd166; background: rgba(0, 0, 0, .45); padding: 2px 8px; border-radius: 99px; }
+.news-body { display: flex; flex-direction: column; gap: 8px; padding: 12px; }
+.news-body h3 { font-size: 16px; display: flex; gap: 6px; align-items: center; }
+.news-hp { display: flex; align-items: center; gap: 8px; }
+.news-hp b { min-width: 3.5em; text-align: right; }

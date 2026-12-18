@@ -319,7 +319,7 @@ test('周りの対応: 噂で買取と薬局の値段が変わり、名が売れ
         state.hrank = 0; ok(talkLine(3, 1)[1].includes('C'), '噂が上なら試験を勧められる');
         ok(talkLine(1, 4)[0] === 'miyauchi', '肩書きだけだと皮肉を言われる');
         const o = makeOffer(); ok(o, '指名が来る'); eq(state.offers.length, 1, '一覧に');
-        openApp('msg'); ok(document.querySelector('.offer [data-act=quest]'), '依頼の画面に出る');
+        openApp('msg'); document.querySelector('[data-act=thread][data-id=offer]').click(); ok(document.querySelector('.offer [data-act=quest]'), '依頼の画面に出る');
         const y = state.yen;
         startQuest({ kind: 'gate', g: o.g, f: o.f }); while (!battle.over) { battle.enemy.hp = 1; act('attack'); }
         ok(battle.offer, '指名を果たす'); eq(state.offers.length, 0, '消える'); ok(state.yen - y >= o.yen, '依頼料'); closeBattle();
@@ -479,7 +479,7 @@ test('鍛冶と目標: 素材で武器を作り、目標の報酬を受け取れ
         const n0 = state.weapons.length;
         document.querySelector('[data-act=craft][data-id=' + w.id + ']').click();
         eq(state.weapons.length, n0 + 1, '作った');
-        state.lv = 100; openApp('msg');
+        state.lv = 100; openApp('msg'); ok(document.querySelector('[data-act=thread][data-id=hayase] .badge'), '報告できる数'); document.querySelector('[data-act=thread][data-id=hayase]').click();
         const y = state.yen;
         document.querySelector('[data-act=goal][data-id=power500]').click();
         ok(state.goals.power500 && state.yen > y, '受け取った');
@@ -745,7 +745,7 @@ for (const [w, h] of [[320, 640], [360, 640], [390, 844], [844, 390], [1366, 768
                 eq(JSON.stringify(rect(document.querySelector('.homebar'))), barBase, t + ' のホームの棒');
                 const v = $('view'); ok(v.scrollWidth <= v.clientWidth + 1, t + ': 中身が横にはみ出す');
             }
-            openApp('bag'); bagTab = 'items'; renderView(); noOverflow('素材'); bagTab = 'weapons'; renderView(); noOverflow('武器'); openGate = 'deep'; openApp('map'); noOverflow('深層');
+            openApp('bag'); bagTab = 'items'; renderView(); noOverflow('素材'); bagTab = 'weapons'; renderView(); noOverflow('武器'); openGate = 'deep'; openApp('map'); noOverflow('深層'); openApp('msg'); msgThread = 'hayase'; renderView(); noOverflow('会話'); state.offers = []; makeOffer(); msgThread = 'offer'; renderView(); noOverflow('指名');
             const top = document.querySelector('.sbar'); ok(top.scrollWidth <= top.clientWidth + 1, '上の帯がはみ出す');
             startFrom({ kind: 'gate', g: 3, f: 5 }); renderAll(); noOverflow('戦い');
             const wk = $('work'); ok(wk.scrollWidth <= wk.clientWidth + 1, '戦いの画面がはみ出す');
@@ -806,7 +806,8 @@ if (process.env.SHOTS) {
                 await run(`state.hero = ''; state.name = ''; openHeroPicker(); $('heroName').value = 'ミナト'; $('heroName').dispatchEvent(new Event('input', { bubbles: true }));`); await sleep(300); await shot(`${tag}-${theme}-hero`);
                 await run(`$('heroDialog').close(); state.hero = 'h1'; state.name = 'テスト';`);
                 await run(`closeBattle(); full = false; state.hrank = 2; state.offers = []; makeOffer(); openApp('account');`); await sleep(150); await shot(`${tag}-${theme}-office`);
-                await run(`openApp('msg');`); await sleep(150); await shot(`${tag}-${theme}-offer`);
+                await run(`openApp('msg'); msgThread = 'offer'; renderView();`); await sleep(150); await shot(`${tag}-${theme}-offer`);
+                await run(`msgThread = 'hayase'; renderView();`); await sleep(150); await shot(`${tag}-${theme}-thread`);
                 await run(`startFrom({ kind: 'exam', r: 3 }); for (let i = 0; i < 2; i++) act('attack'); renderAll();`); await sleep(150); await shot(`${tag}-${theme}-exam`);
                 await run(`battle.enemy.hp = 1; act('attack'); renderAll();`); await sleep(350); await shot(`${tag}-${theme}-pass`);
             }

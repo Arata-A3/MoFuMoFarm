@@ -371,27 +371,26 @@ function renderAccount() {
 
 // ---------- ステータス ----------
 function renderStatus() {
-    return powerCard(calcStats()) + renderBoard();
+    return powerCard(calcStats()) + renderBoard() + renderRecords();
 }
 
-// ---------- レイド ----------
+// ---------- 速報 ----------
 function renderRaid() {
     const now = Date.now();
-    let html = `<div class="card"><h3>${icon('raid')}<span>緊急討伐の依頼</span></h3><p class="muted">ゲートから大物があふれ出すと、対策室から緊急討伐の依頼が出ます。ほかの探索者も戦っていて、与えた傷は残ります。現れてから ${EVAC_TIME / 60} 分は避難誘導中で、攻撃が ${Math.round(EVAC_CUT * 100)}% 下がります。とどめを刺すと依頼料と核片が手に入り、まれに核や強い武器を落とします。ほかの探索者が倒しても、与えた傷の分だけ依頼料が払われます。</p></div>`;
-    if (gatesCleared() < 1) return html + `<p class="empty">どこかのゲートを越えると、レイドが現れるようになります</p>`;
-    if (!state.raids.length) return html + `<p class="empty">いまは依頼が出ていません</p>`;
-    state.raids.forEach((r) => {
-        const R = RAIDS[r.el];
+    if (gatesCleared() < 1) return `<p class="empty">${icon('alert')}<br>ゲートを越えると、速報が届くようになります</p>`;
+    if (!state.raids.length) return `<p class="empty">${icon('alert')}<br>いまは速報はありません</p>`;
+    return state.raids.map((r) => {
+        const R = RAIDS[r.el], hp = raidHp(r, now) / r.maxHp, rec = recPower(r.d) * 2;
         const fighting = battle && !battle.over && battle.q.kind === 'raid' && battle.q.rid === r.rid;
-        html += `<div class="card raid" data-key="r${r.rid}">
-            <div class="raid-row">${enemyArt(R.shape, r.el, 'sm', true)}
-            <div class="raid-body"><div class="raid-title">${elMark(r.el)}<b>${esc(R.name)}</b><span class="rec ${tone(power(), recPower(r.d) * 2)}">目安 ${fmt(recPower(r.d) * 2)}</span></div>
-            ${bar(raidHp(r, now) / r.maxHp, 'enemy-hp')}
-            <div class="raid-sub"><span>残り ${pct(raidHp(r, now) / r.maxHp)}・あなたの分 ${pct(r.mine / r.maxHp)}</span><span>${evacuating(r, now) ? `${icon('clock')}避難誘導中 あと ${fmtDur(evacLeftSec(r, now))}` : '避難完了'}</span></div></div></div>
-            <button class="btn primary" data-act="raid" data-id="${r.rid}" ${fighting ? 'disabled' : ''}>${fighting ? '戦っています' : '挑む'}</button>
-        </div>`;
-    });
-    return html;
+        const evac = evacuating(r, now);
+        return `<article class="news" data-key="r${r.rid}">
+            <div class="news-stage">${enemyArt(R.shape, r.el, '', true)}<span class="news-tag">${icon('alert')}緊急討伐</span>${evac ? `<span class="news-evac">${icon('clock')}避難誘導中 ${fmtDur(evacLeftSec(r, now))}</span>` : ''}</div>
+            <div class="news-body"><h3>${elMark(r.el)}${esc(R.name)}がゲートからあふれ出した</h3>
+            <div class="news-hp">${bar(hp, 'enemy-hp big')}<b>${pct(hp)}</b></div>
+            <small class="muted">あなたが削った分 ${pct(r.mine / r.maxHp)}${evac ? '・避難が終わるまで攻撃が下がる' : ''}</small>
+            <button class="btn primary go" data-act="raid" data-id="${r.rid}" ${fighting ? 'disabled' : ''}>${icon('play')}<span>${fighting ? '戦っています' : '挑む'}</span><small class="rec t-${tone(power(), rec)}">目安 ${fmt(rec)}</small></button></div>
+        </article>`;
+    }).join('');
 }
 
 // ---------- 編成 ----------
@@ -529,30 +528,67 @@ function renderDex() {
         : `<div class="tile dex unknown">${weaponArt(w.id, 'shadow')}<span>${w.how === 'raid' ? 'レイド' : w.how === 'final' || w.how === 'craft' ? '鍛冶' : esc(GATES[w.gate].name)}</span></div>`).join('')}</div>`;
 }
 
-// ---------- 依頼 ----------
+// ---------- メッセージ ----------
 function rewardText(r) {
     return Object.entries(r).map(([k, v]) => (k === 'yen' ? `依頼料 ${fmt(v)} 円` : `${ITEM_BY_ID[k].name} ${Math.max(1, Math.round(v))}`)).join('・');
 }
-function renderOffers() {
+let msgThread = null;     // 開いている会話。null は会話の一覧
+// 依頼の頼み方。依頼主の口調で
+const GOAL_SAY = {
+    power: (n) => `戦力が ${fmt(n)} まで上がったら、教えてください。`,
+    gate: (n) => `${GATES[n - 1].name}を越えてもらえますか。`,
+    raid: (n) => `緊急討伐、${n} 回お願いできますか。`,
+    deep: (n) => `深層の ${n} 階まで下りてみろ。`,
+    rare: (n) => `レア物を ${n} 回拾ってきな。`,
+    arms: (n) => `武器を ${n} 種類そろえてみな。`,
+    uncap: (n) => `上限まで鍛えた武器を ${n} 本、見せてみろ。`,
+    kill: (n) => `敵を ${fmt(n)} 体倒してこい。`,
+};
+// 種類ごとに、まだ果たしていない最初の依頼だけを出す
+function activeGoals(who) {
+    const seen = new Set();
+    return GOALS.filter((g) => {
+        if (g.who !== who || state.goals[g.id] || seen.has(g.type)) return false;
+        seen.add(g.type); return true;
+    }).sort((a, b) => goalReady(b) - goalReady(a));
+}
+function threads() {
+    const list = ['hayase', 'miyauchi', 'kuga'].map((who) => {
+        const act = activeGoals(who), ready = act.filter(goalReady).length;
+        return { id: who, face: personArt(who), name: PEOPLE[who].name, role: PEOPLE[who].role, n: ready, last: act[0] ? GOAL_SAY[act[0].type](act[0].n) : 'ありがとうございました。' };
+    });
+    if (state.offers.length || hunterRank() >= 1) list.unshift({ id: 'offer', face: `<span class="app-ic sm offer-ic" style="--app:#e0802a">${icon('flag')}</span>`, name: '指名の依頼', role: '', n: state.offers.length, last: state.offers.length ? `${CLIENTS[state.offers[0].who]}から依頼が届いています` : 'いまは届いていません' });
+    return list;
+}
+const bubble = (body, reply = '') => `<div class="bubble-row"><div class="bubble">${body}</div></div>${reply ? `<div class="reply">${reply}</div>` : ''}`;
+function renderThread(id) {
     const now = Date.now();
-    if (!state.offers.length) return hunterRank() >= 1 ? '' : `<p class="empty">名が売れると、指名の依頼が届くようになります</p>`;
-    return `<h3 class="sub">指名の依頼</h3><div class="list">${state.offers.map((o) => `<div class="row goal offer" data-key="of-${o.id}">${icon('flag')}<div class="row-body"><small class="who">${esc(CLIENTS[o.who])}</small><b>${esc(GATES[o.g].name)} ${o.f} 階の掃討</b><small>依頼料 ${fmt(o.yen)} 円・${esc(ITEM_BY_ID.whet.name)} 1・あと ${fmtDur((o.until - now) / 1000)}</small></div>
-        <button class="btn primary sm" data-act="quest" data-g="${o.g}" data-f="${o.f}">向かう</button></div>`).join('')}</div><h3 class="sub">依頼</h3>`;
+    const head = (name) => `<button class="thread-back" data-act="thread" data-id="">${icon('back')}<span>メッセージ</span></button><div class="thread-name">${name}</div>`;
+    if (id === 'offer') {
+        const body = state.offers.length ? state.offers.map((o) => `<div class="offer" data-key="of-${o.id}">${bubble(`<small class="who">${esc(CLIENTS[o.who])}</small><span>${esc(GATES[o.g].name)}の ${o.f} 階を掃討していただけませんか。</span><small class="reward">依頼料 ${fmt(o.yen)} 円・${esc(ITEM_BY_ID.whet.name)} 1・あと ${fmtDur((o.until - now) / 1000)}</small>`,
+            `<button class="btn primary sm" data-act="quest" data-g="${o.g}" data-f="${o.f}">向かう</button>`)}</div>`).join('') : '<p class="empty">いまは届いていません</p>';
+        return head('指名の依頼') + `<div class="chat">${body}</div>`;
+    }
+    const done = GOALS.filter((g) => g.who === id && state.goals[g.id]).length;
+    const act = activeGoals(id);
+    return head(`${esc(PEOPLE[id].name)}<small>${esc(PEOPLE[id].role)}</small>`) + `<div class="chat">
+        ${done ? `<p class="chat-note">${done} 件の依頼を果たした</p>` : ''}
+        ${act.map((g) => {
+            const v = Math.min(goalValue(g), g.n), ready = goalReady(g);
+            return `<div class="goal-msg" data-key="go-${g.id}"><div class="bubble-row">${personArt(id)}<div class="bubble"><span>${esc(GOAL_SAY[g.type](g.n))}</span><small class="reward">${esc(rewardText(g.reward))}</small>${ready ? '' : `<div class="prog">${bar(v / g.n, 'thin')}<small>${fmt(v)}/${fmt(g.n)}</small></div>`}</div></div>
+                ${ready ? `<div class="reply"><button class="btn primary sm" data-act="goal" data-id="${g.id}">報告する</button></div>` : ''}</div>`;
+        }).join('') || '<p class="empty">いまは頼みごとはありません</p>'}</div>`;
 }
 function renderGoals() {
-    const list = GOALS.slice().sort((a, b) => (goalReady(b) - goalReady(a)) || (!!state.goals[a.id] - !!state.goals[b.id]));
-    let html = renderOffers() + `<div class="list">`;
-    list.forEach((g) => {
-        const done = !!state.goals[g.id], ready = goalReady(g);
-        const v = Math.min(goalValue(g), g.n);
-        html += `<div class="row goal ${done ? 'done' : ''}" data-key="go-${g.id}">${personArt(g.who)}<div class="row-body"><small class="who">${esc(PEOPLE[g.who].name)}・${esc(PEOPLE[g.who].role)}</small><b>${esc(g.title)}</b><small>${esc(rewardText(g.reward))}</small>${done ? '' : bar(v / g.n, 'thin')}</div>
-            ${done ? `<span class="tag on">${icon('check')}</span>` : ready ? `<button class="btn primary sm" data-act="goal" data-id="${g.id}">報告する</button>` : `<small class="muted">${fmt(v)}/${fmt(g.n)}</small>`}</div>`;
-    });
-    html += `</div><h3 class="sub">記録</h3><dl class="statl">
-        <dt>倒した敵</dt><dd>${fmt(state.stats.kills)}</dd><dt>クリア</dt><dd>${fmt(state.stats.stages)}</dd><dt>レイド</dt><dd>${fmt(state.stats.raids)}</dd><dt>レア</dt><dd>${fmt(state.stats.rare)}</dd><dt>遊んだ時間</dt><dd>${fmtDur(state.stats.playSec)}</dd></dl>
-        <button class="btn ghost" data-act="story">${icon('book')}<span>これまでの物語を読む</span></button>`;
-    return html;
+    if (msgThread) return renderThread(msgThread);
+    return `<div class="threads">${threads().map((t) => `<button class="thread" data-act="thread" data-id="${t.id}" data-key="th-${t.id}">${t.face}
+        <span class="thread-body"><b>${esc(t.name)}${t.role ? `<small>${esc(t.role)}</small>` : ''}</b><small>${esc(t.last)}</small></span>${t.n ? `<b class="badge">${t.n}</b>` : ''}</button>`).join('')}</div>
+        <button class="btn ghost wide" data-act="story">${icon('book')}<span>これまでの物語を読む</span></button>`;
 }
+
+// 遊んだ記録
+const renderRecords = () => `<h3 class="sub">記録</h3><dl class="statl card">
+    <dt>倒した敵</dt><dd>${fmt(state.stats.kills)}</dd><dt>クリア</dt><dd>${fmt(state.stats.stages)}</dd><dt>レイド</dt><dd>${fmt(state.stats.raids)}</dd><dt>レア</dt><dd>${fmt(state.stats.rare)}</dd><dt>遊んだ時間</dt><dd>${fmtDur(state.stats.playSec)}</dd></dl>`;
 
 // ---------- ホーム ----------
 // スマホのアプリ。色は本物のアプリのようにアプリごとに変える
@@ -626,7 +662,7 @@ function openApp(id) {
     if (id === 'settings') { openSettings(); return; }
     full = false;
     if (!APP_BY_ID[id]) id = 'home';
-    if (app !== id) { app = id; $('view').scrollTop = 0; if (id === 'map') openGate = null; }
+    if (app !== id) { app = id; $('view').scrollTop = 0; msgThread = null; if (id === 'map') openGate = null; }
     renderAll();
 }
 
@@ -954,6 +990,7 @@ function onAct(btn) {
     switch (act) {
         case 'gate': openGate = id === 'deep' ? 'deep' : Number(id); changed = false; break;
         case 'app': openApp(id); return;
+        case 'thread': msgThread = id || null; $('view').scrollTop = 0; changed = false; break;
         case 'home': openApp('home'); return;
         case 'hero': openHeroPicker(); changed = false; break;
         case 'quest': startFrom({ kind: 'gate', g: Number(btn.dataset.g), f: Number(btn.dataset.f) }); break;
