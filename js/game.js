@@ -1,7 +1,7 @@
 // ゲームの中身: 状態・戦い・落とし物・レイド・武器の強化・保存
 'use strict';
 
-const APP_VERSION = '3.19';
+const APP_VERSION = '3.20';
 const SAVE_VERSION = 2;
 const AUTO_MS = 600;           // オートで 1 回動くまでの間
 const AUTO_CATCHUP = 6000;     // 裏に回っていた分をまとめて動かす上限の回数
@@ -74,9 +74,9 @@ function marketRate(id, t = Date.now()) {
     h = (h ^ (h >>> 15)) >>> 0; h = Math.imul(h, 2246822519) >>> 0; h = (h ^ (h >>> 13)) >>> 0;
     return Math.round(70 + (h % 71)) / 100;
 }
-const sellPrice = (id) => Math.max(1, Math.round(ITEM_BY_ID[id].sell * marketRate(id) * (1 + FAME_SELL * hunterRank())));
+const sellPrice = (id) => Math.max(1, Math.round(ITEM_BY_ID[id].sell * marketRate(id) * (1 + FAME_SELL * hunterRank() + friendPerk('sell'))));
 // 薬局の値段。名が売れると安くしてくれる
-const medPrice = () => Math.round(MED_PRICE * (1 - FAME_MED * hunterRank()));
+const medPrice = () => Math.round(MED_PRICE * Math.max(0.2, 1 - FAME_MED * hunterRank() - friendPerk('med')));
 function sellItem(id, n) {
     n = Math.min(n, have(id));
     if (n <= 0) return 0;
@@ -126,7 +126,7 @@ const wAtk = (inst) => Math.round(WEAPON_BY_ID[inst.id].atk * (1 + W_LV_GROWTH *
 const wHp = (inst) => Math.round(WEAPON_BY_ID[inst.id].hp * (1 + W_LV_GROWTH * (inst.lv - 1)));
 const wSkills = (inst) => WEAPON_BY_ID[inst.id].skills.map((s) => ({ kind: s.kind, val: Math.round(s.per * inst.slv * 10) / 10 }));
 const wSell = (inst) => Math.round(W_RARITY[WEAPON_BY_ID[inst.id].rar].sell * (1 + WEAPON_BY_ID[inst.id].tier * 0.5));
-const stoneYen = (inst, msId) => Math.ceil(ITEM_BY_ID[msId].exp / 10 * (1 + WEAPON_BY_ID[inst.id].tier / 2));
+const stoneYen = (inst, msId) => Math.ceil(ITEM_BY_ID[msId].exp / 10 * (1 + WEAPON_BY_ID[inst.id].tier / 2) * Math.max(0.2, 1 - friendPerk('forge')));
 const inGrid = (uid) => state.grids.some((g) => g.main === uid || g.subs.includes(uid));
 
 // 魔石で強くする。返り値: 使った数
@@ -593,7 +593,7 @@ function win() {
         if (info.boss) { mulYen = 2; mulExp = 2; }
     }
     b.yen = Math.round(stageYen(info.d) * mulYen);
-    b.exp = Math.round(stageExp(info.d) * mulExp);
+    b.exp = Math.round(stageExp(info.d) * mulExp * (1 + friendPerk('exp')));
     // 持ち物に入れる
     Object.assign(b, earn(b.yen));
     Object.entries(b.got).forEach(([id, n]) => addItem(id, n));
@@ -636,7 +636,7 @@ function lose() {
     const b = battle;
     if (b.info.exam) { failExam('倒れた'); return; }
     b.over = 'lose';
-    b.fee = state.insured ? 0 : RESCUE_FEE;
+    b.fee = state.insured ? 0 : rescueFee();
     const paid = Math.min(state.yen, b.fee);
     state.yen -= paid;
     b.owe = b.fee - paid;
@@ -677,7 +677,7 @@ function settleRaids() {
         const share = Math.min(1, r.mine / r.maxHp);
         const res = { type: 'raidDone', r, share, yen: 0, exp: 0, frags: 0, ups: [] };
         if (share > 0) {
-            res.yen = Math.round(stageYen(r.d) * 6 * (1 + RANK_FEE * state.hrank) * share);
+            res.yen = Math.round(stageYen(r.d) * 6 * (1 + RANK_FEE * state.hrank) * (1 + friendPerk('raid')) * share);
             res.exp = Math.round(stageExp(r.d) * 6 * share);
             res.frags = Math.round(3 * share);
             Object.assign(res, earn(res.yen));
@@ -698,7 +698,7 @@ function makeOffer() {
     const gs = state.cleared.map((c, g) => (c > 0 ? g : -1)).filter((g) => g >= 0 && !state.offers.some((o) => o.g === g));
     if (!gs.length || state.offers.length >= OFFER_MAX) return null;
     const g = pick(gs), f = rndInt(1, state.cleared[g]);
-    const o = { id: ++state.offerSeq, who: rndInt(0, CLIENTS.length - 1), g, f, yen: offerYen(gateD(g, f), hunterRank()), until: Date.now() + OFFER_TIME * 1000 };
+    const o = { id: ++state.offerSeq, who: rndInt(0, CLIENTS.length - 1), g, f, yen: Math.round(offerYen(gateD(g, f), hunterRank()) * (1 + friendPerk('offer'))), until: Date.now() + OFFER_TIME * 1000 };
     state.offers.push(o);
     storyOnce('offer');
     events.push({ type: 'offer', o });
@@ -830,15 +830,18 @@ function goalValue(g) {
 }
 const goalReady = (g) => !state.goals[g.id] && goalValue(g) >= g.n;
 const readyGoals = () => GOALS.filter(goalReady);
-function claimGoal(id) {
+function claimGoal(id, reward) {
     const g = GOAL_BY_ID[id];
     if (!g || !goalReady(g)) return null;
     state.goals[id] = Date.now();   // 報告した時刻。会話の並びに使う
-    Object.entries(g.reward).forEach(([k, v]) => {
+    grant(reward || g.reward);
+    return g;
+}
+function grant(r) {
+    Object.entries(r).forEach(([k, v]) => {
         if (k === 'yen') state.yen += v;
         else addItem(k, Math.max(1, Math.round(v)));
     });
-    return g;
 }
 
 // ---------- メッセージ ----------
@@ -847,12 +850,41 @@ const CHAT_LOG_MAX = 80;
 const CHAT_GOAL_WAIT = [60, 180];      // 報告してから次の依頼が届くまでの秒数
 const CHAT_TALK_WAIT = [15, 30];       // 雑談のあいだの分数
 const CHAT_FIRST_TALK = [5, 10];       // 出会ってから最初の雑談までの分数
+// 友好度の段階（0 から）
+function friendLv(who) {
+    const c = state.chat[who];
+    if (!c) return 0;
+    let lv = 0;
+    FRIEND_LV.forEach((need, i) => { if (c.fp >= need) lv = i; });
+    return lv;
+}
+// 特典の合計。key ごとに、その特典を持つ人の段階で決まる
+const friendPerk = (key) => Object.keys(CHAT).reduce((a, who) => a + (CHAT[who].perk.key === key ? CHAT[who].perk.per * friendLv(who) : 0), 0);
+const rescueFee = () => Math.round(RESCUE_FEE * Math.max(0.2, 1 - friendPerk('rescue')));
+// 依頼の報酬。友好度の段階で増える
+function goalReward(who, g) {
+    const m = 1 + FRIEND_REWARD * friendLv(who);
+    return Object.fromEntries(Object.entries(g.reward).map(([k, v]) => [k, Math.round(v * m)]));
+}
+// 友好度を上げる。段階が上がったら贈り物が届く
+function addFriend(who, n, now) {
+    const c = state.chat[who], before = friendLv(who);
+    c.fp += n;
+    const lv = friendLv(who);
+    for (let l = before + 1; l <= lv; l++) {
+        const r = FRIEND_GIFT[l];
+        grant(r);
+        chatPush(c, { t: now + 1 + l, text: CHAT[who].gifts[l - 1], r, up: l });
+        c.unread++;
+    }
+    return lv > before;
+}
 function chatPush(c, e) {
     c.log.push(e);
     if (c.log.length > CHAT_LOG_MAX) c.log.splice(0, c.log.length - CHAT_LOG_MAX);
 }
 function meet(who, now) {
-    const c = { log: [], unread: 1, goal: null, next: 0, talk: 'greet', talkAt: now + rnd(...CHAT_FIRST_TALK) * 60000, used: [],
+    const c = { log: [], unread: 1, fp: 0, goal: null, next: 0, talk: 'greet', talkAt: now + rnd(...CHAT_FIRST_TALK) * 60000, used: [],
         prior: GOALS.filter((g) => g.who === who && state.goals[g.id]).length };
     chatPush(c, { t: now, text: CHAT[who].greet[0] });
     state.chat[who] = c;
@@ -885,11 +917,12 @@ function chatTick(now) {
             c.next = now + 600000;
         }
         if (c.talk === null && now >= c.talkAt) {
-            let free = def.talks.map((_, i) => i).filter((i) => !c.used.includes(i));
-            if (!free.length) { c.used = c.used.slice(-1); free = def.talks.map((_, i) => i).filter((i) => !c.used.includes(i)); }
+            const all = def.talks.map((_, i) => i).concat(friendLv(who) >= FRIEND_TALK2 ? def.talks2.map((_, i) => def.talks.length + i) : []);
+            let free = all.filter((i) => !c.used.includes(i));
+            if (!free.length) { c.used = c.used.slice(-1); free = all.filter((i) => !c.used.includes(i)); }
             const i = pick(free);
             c.talk = i; c.used.push(i);
-            chatPush(c, { t: now, text: def.talks[i][0] }); c.unread++; got.push(who);
+            chatPush(c, { t: now, text: talkDef(who, i)[0] }); c.unread++; got.push(who);
         }
     }
     return got;
@@ -898,11 +931,13 @@ function chatTick(now) {
 function chatReply(who, i, now = Date.now()) {
     const c = state.chat[who];
     if (!c || c.talk === null) return false;
-    const pair = (c.talk === 'greet' ? CHAT[who].greet[1] : CHAT[who].talks[c.talk][1])[i];
+    const pair = (c.talk === 'greet' ? CHAT[who].greet[1] : talkDef(who, c.talk)[1])[i];
     if (!pair) return false;
+    const like = CHAT[who].likes[c.talk === 'greet' ? 0 : 1 + c.talk] === i;
     chatPush(c, { t: now, me: 1, text: pair[0] });
-    chatPush(c, { t: now + 1, text: pair[1] });
+    chatPush(c, Object.assign({ t: now + 1, text: pair[1] }, like ? { like: 1 } : {}));
     if (c.talk === 'greet') c.next = now + 20000;
+    addFriend(who, like ? FRIEND_LIKE : FRIEND_REPLY, now + 1);
     c.talk = null;
     c.talkAt = now + rnd(...CHAT_TALK_WAIT) * 60000;
     return true;
@@ -910,13 +945,16 @@ function chatReply(who, i, now = Date.now()) {
 // 頼まれている依頼を報告する。返り値: 果たした依頼
 function chatReport(who, now = Date.now()) {
     const c = state.chat[who];
-    const g = c && c.goal && claimGoal(c.goal);
+    const r = c && c.goal && GOAL_BY_ID[c.goal] && goalReward(who, GOAL_BY_ID[c.goal]);
+    const g = r && claimGoal(c.goal, r);
     if (!g) return null;
     chatPush(c, { t: now, me: 1, g: g.id });
-    chatPush(c, { t: now + 1, text: pick(CHAT[who].thanks[g.type]), r: g.reward });
+    const close = friendLv(who) >= FRIEND_THANKS2 && chance(0.5);
+    chatPush(c, { t: now + 1, text: pick(close ? CHAT[who].thanks2 : CHAT[who].thanks[g.type]), r });
     c.goal = null;
     c.next = now + rnd(...CHAT_GOAL_WAIT) * 1000;
-    return g;
+    addFriend(who, FRIEND_GOAL, now + 1);
+    return Object.assign({}, g, { got: r });
 }
 const chatGoal = (who) => (state.chat[who] && state.chat[who].goal ? GOAL_BY_ID[state.chat[who].goal] : null);
 // 会話の一覧の数字: 読んでいないメッセージ。なければ報告できる依頼
@@ -1019,11 +1057,12 @@ function mergeState(p) {
         if (!CHAT[who] || !c || typeof c !== 'object') return;
         const reward = (r) => Object.fromEntries(Object.entries(obj(r)).filter(([k, v]) => (k === 'yen' || ITEM_BY_ID[k]) && num(v) > 0).map(([k, v]) => [k, num(v)]));
         const log = (Array.isArray(c.log) ? c.log : []).filter((e) => e && num(e.t) > 0 && (typeof e.text === 'string' || GOAL_BY_ID[e.g])).slice(-CHAT_LOG_MAX)
-            .map((e) => Object.assign({ t: e.t }, e.me ? { me: 1 } : {}, typeof e.text === 'string' ? { text: e.text.slice(0, 200) } : { g: e.g }, e.r ? { r: reward(e.r) } : {}));
+            .map((e) => Object.assign({ t: e.t }, e.me ? { me: 1 } : {}, typeof e.text === 'string' ? { text: e.text.slice(0, 200) } : { g: e.g }, e.r ? { r: reward(e.r) } : {},
+                e.like ? { like: 1 } : {}, Number.isInteger(e.up) && FRIEND_NAMES[e.up] ? { up: e.up } : {}));
         const goal = GOAL_BY_ID[c.goal] && GOAL_BY_ID[c.goal].who === who && !s.goals[c.goal] ? c.goal : null;
-        const talk = c.talk === 'greet' ? 'greet' : Number.isInteger(c.talk) && CHAT[who].talks[c.talk] ? c.talk : null;
-        s.chat[who] = { log, unread: Math.floor(num(c.unread)), goal, next: num(c.next), talk, talkAt: num(c.talkAt),
-            used: (Array.isArray(c.used) ? c.used : []).filter((i) => Number.isInteger(i) && CHAT[who].talks[i]), prior: Math.floor(num(c.prior)) };
+        const talk = c.talk === 'greet' ? 'greet' : Number.isInteger(c.talk) && talkDef(who, c.talk) ? c.talk : null;
+        s.chat[who] = { log, unread: Math.floor(num(c.unread)), fp: Math.floor(num(c.fp)), goal, next: num(c.next), talk, talkAt: num(c.talkAt),
+            used: (Array.isArray(c.used) ? c.used : []).filter((i) => Number.isInteger(i) && talkDef(who, i)), prior: Math.floor(num(c.prior)) };
     });
     const st = obj(p.stats);
     ['kills', 'stages', 'raids', 'rare', 'playSec'].forEach((k) => { s.stats[k] = num(st[k]); });

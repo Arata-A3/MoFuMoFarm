@@ -9,7 +9,7 @@
     --accent: #5b47e0;
     --accent-text: #ffffff;
     --accent-soft: #e6e2ff;
-    --good: #2f7a4a;
+    --good: #2f7a4a; --love: #b8325e;
     --bad: #c03a30;
     --bar: #e0a23a;
     --bar-bg: #dde1ea;
@@ -24,7 +24,7 @@
 }
 :root[data-theme="dark"] {
     --bg: #12151d; --panel: #1b2030; --panel2: #252b3d; --text: #e9ecf3; --muted: #9aa2b6; --line: #2f364a;
-    --accent: #8f7dff; --accent-text: #12101f; --accent-soft: #2c2752; --good: #6fcf8f; --bad: #ff8a7a;
+    --accent: #8f7dff; --accent-text: #12101f; --accent-soft: #2c2752; --good: #6fcf8f; --bad: #ff8a7a; --love: #ff8fb3;
     --bar: #e8b04e; --bar-bg: #2b3144; --hp: #4cc27a; --ehp: #f06a5a; --charge: #f0c04e; --tile: #20263a;
     --r1: #9aa2b6; --r2: #5aa8f0; --r3: #c58af0; --r4: #f5c242;
     --shadow: 0 2px 8px rgba(0, 0, 0, .35);
@@ -33,7 +33,7 @@
 @media (prefers-color-scheme: dark) {
     :root:not([data-theme="light"]) {
         --bg: #12151d; --panel: #1b2030; --panel2: #252b3d; --text: #e9ecf3; --muted: #9aa2b6; --line: #2f364a;
-        --accent: #8f7dff; --accent-text: #12101f; --accent-soft: #2c2752; --good: #6fcf8f; --bad: #ff8a7a;
+        --accent: #8f7dff; --accent-text: #12101f; --accent-soft: #2c2752; --good: #6fcf8f; --bad: #ff8a7a; --love: #ff8fb3;
         --bar: #e8b04e; --bar-bg: #2b3144; --hp: #4cc27a; --ehp: #f06a5a; --charge: #f0c04e; --tile: #20263a;
         --r1: #9aa2b6; --r2: #5aa8f0; --r3: #c58af0; --r4: #f5c242;
         --shadow: 0 2px 8px rgba(0, 0, 0, .35);
@@ -801,3 +801,11 @@ body:has(#app.full) .toast { bottom: auto; top: calc(140px + env(safe-area-inset
 .set-pad textarea { width: 100%; padding: 8px 10px; border: 1.5px solid var(--line); border-radius: 10px; background: var(--tile); color: var(--text); resize: vertical; }
 .set-pad .btn { align-self: flex-end; }
 .set-note { color: var(--muted); font-size: 12.5px; margin: 6px 14px 0; }
+/* 友好度 */
+.friend { display: flex; align-items: center; justify-content: center; gap: 6px; margin-top: 4px; font-size: 12px; font-weight: 400; }
+.friend-lv { display: inline-flex; align-items: center; gap: 3px; color: var(--love); }
+.friend-lv .ic, .bubble .like .ic, .chat-note.up .ic { width: 1.1em; height: 1.1em; }
+.friend .bar { width: 96px; }
+.thread-name .friend-perk { margin-top: 2px; }
+.bubble .like { display: flex; align-items: center; gap: 4px; font-size: 12px; color: var(--love); }
+.chat-note.up { display: flex; align-items: center; justify-content: center; gap: 4px; color: var(--love); font-weight: 700; }

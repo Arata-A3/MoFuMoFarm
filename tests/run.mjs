@@ -497,6 +497,21 @@ test('鍛冶と目標: 素材で武器を作り、目標の報酬を受け取れ
         ok(!claimGoal('power500'), '二度は受け取れない');
         state.chat.hayase.talkAt = 0; state.chat.hayase.next = Date.now() + 1e6; chatTick(Date.now());
         ok(Number.isInteger(state.chat.hayase.talk), '依頼のあいだに雑談が届く');
+        // 友好度: 好みの返事で多く上がり、段階が上がると贈り物と特典
+        const fp0 = state.chat.hayase.fp, like = CHAT.hayase.likes[1 + state.chat.hayase.talk];
+        chatReply('hayase', like);
+        eq(state.chat.hayase.fp, fp0 + FRIEND_LIKE, '好みの返事で多く上がる');
+        ok(state.chat.hayase.log.some(e => e.like), '喜んだ返事の印');
+        const fee0 = rescueFee(), whet0 = have('whet');
+        addFriend('hayase', FRIEND_LV[2] - state.chat.hayase.fp, Date.now());
+        eq(friendLv('hayase'), 2, '段階が上がる');
+        ok(have('whet') > whet0 && state.chat.hayase.log.some(e => e.up === 2), '段階ごとの贈り物');
+        ok(rescueFee() < fee0, '人ごとの特典');
+        ok(goalReward('hayase', GOAL_BY_ID.power1000).yen > GOAL_BY_ID.power1000.reward.yen, '依頼の報酬が増える');
+        msgThread = 'hayase'; renderView();
+        ok(document.querySelector('.thread-head .friend .bar') && document.querySelector('.chat-note.up'), '友好度のゲージと段階の知らせ');
+        state.chat.hayase.talk = null; state.chat.hayase.used = [0, 1, 2, 3, 4]; state.chat.hayase.talkAt = 0; chatTick(Date.now());
+        ok(state.chat.hayase.talk >= CHAT.hayase.talks.length, '親しくなると新しい話をする');
         const back = mergeState(JSON.parse(JSON.stringify(state)));
         eq(JSON.stringify(back.chat), JSON.stringify(state.chat), '会話は保存して戻せる');
     `);
@@ -821,7 +836,7 @@ if (process.env.SHOTS) {
                 await run(`$('heroDialog').close(); state.hero = 'h1'; state.name = 'テスト';`);
                 await run(`closeBattle(); full = false; state.hrank = 2; state.offers = []; makeOffer(); openApp('account');`); await sleep(150); await shot(`${tag}-${theme}-office`);
                 await run(`openApp('msg'); msgThread = 'offer'; renderView();`); await sleep(150); await shot(`${tag}-${theme}-offer`);
-                await run(`state.chat = {}; state.story.reg = true; const t0 = Date.now() - 1e6; chatTick(t0); chatReply('hayase', 0, t0 + 10); state.chat.hayase.next = 0; chatTick(t0 + 20); chatReport('hayase', t0 + 30); state.chat.hayase.next = 0; state.chat.hayase.talkAt = 0; chatTick(t0 + 40); chatReply('hayase', 1, t0 + 50); state.chat.hayase.next = 0; state.chat.hayase.talkAt = 0; chatTick(t0 + 60); state.chat.hayase.talkAt = 0; state.chat.hayase.talk = null; chatTick(t0 + 70); msgThread = 'hayase'; renderView(); scrollChatEnd();`); await sleep(150); await shot(`${tag}-${theme}-thread`);
+                await run(`state.chat = {}; state.story.reg = true; const t0 = Date.now() - 1e6; chatTick(t0); chatReply('hayase', 0, t0 + 10); state.chat.hayase.next = 0; chatTick(t0 + 20); chatReport('hayase', t0 + 30); state.chat.hayase.next = 0; state.chat.hayase.talkAt = 0; chatTick(t0 + 40); chatReply('hayase', 1, t0 + 50); state.chat.hayase.next = 0; state.chat.hayase.talkAt = 0; chatTick(t0 + 60); state.chat.hayase.talkAt = 0; state.chat.hayase.talk = null; chatTick(t0 + 70); addFriend('hayase', 12, t0 + 80); msgThread = 'hayase'; renderView(); scrollChatEnd();`); await sleep(150); await shot(`${tag}-${theme}-thread`);
                 await run(`state.story.out1 = true; chatTick(Date.now()); msgThread = 'kanamura'; renderView();`); await sleep(150); await shot(`${tag}-${theme}-thread2`);
                 await run(`msgThread = null; renderView();`); await sleep(150); await shot(`${tag}-${theme}-threads`);
                 await run(`startFrom({ kind: 'exam', r: 3 }); for (let i = 0; i < 2; i++) act('attack'); renderAll();`); await sleep(150); await shot(`${tag}-${theme}-exam`);
