@@ -87,7 +87,7 @@ b, .money b, small { font-variant-numeric: tabular-nums; }
 .wtile.buy.locked { border-color: var(--line); color: var(--muted); text-align: center; padding: 6px; cursor: default; }
 .prep-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
 .prep-row .btn-row { margin: 0; }
-.fame { font-size: 14px; font-weight: 400; color: var(--muted); margin-left: 8px; }
+.fame { font-size: 14px; font-weight: 700; color: var(--muted); margin-left: 8px; }
 .rank-pair { display: flex; gap: 20px; margin: 4px 0 8px; }
 .rank-pair > div { display: flex; flex-direction: column; }
 .rank-pair small { font-size: 11px; color: var(--muted); }
