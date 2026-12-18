@@ -70,13 +70,7 @@ const Sync = (() => {
     }
 
     // 保存先の記録の短いまとめ
-    function summary(raw) {
-        try {
-            const p = JSON.parse(raw);
-            const total = SKILLS.reduce((s, k) => s + levelFromXp(Math.max(0, Number(p.skills?.[k.id]?.xp) || 0)), 0);
-            return { total, coins: Math.floor(Number(p.coins) || 0), at: Number(p.lastTick) || 0 };
-        } catch (e) { return null; }
-    }
+    const summary = (raw) => saveSummary(raw);
 
     // 送る。force なら保存先の番号を見ずに書く
     async function push({ keepalive = false, force = false } = {}) {
@@ -143,6 +137,8 @@ const Sync = (() => {
         let p;
         try { p = JSON.parse(d.data); } catch (e) { setStatus('error'); return false; }
         state = mergeState(p);
+        battle = null;
+        session = null;
         if (state.lastTick > Date.now()) state.lastTick = Date.now();
         cfg.rev = d.rev;
         cfg.unsent = false;

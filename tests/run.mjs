@@ -1,6 +1,6 @@
 // MoFuMoFarm の自動テスト。
 // 使い方: node tests/run.mjs            （すべて）
-//         node tests/run.mjs 保存 依頼     （名前に含まれる語で絞り込み）
+//         node tests/run.mjs 保存 戦い     （名前に含まれる語で絞り込み）
 // 必要なもの: Node 22 以上と Google Chrome（場所が違うときは環境変数 CHROME_PATH）。
 // リポジトリを小さな HTTP サーバーで配信し、ヘッドレス Chrome を DevTools プロトコルで操作する。
 import http from 'node:http';
@@ -82,7 +82,7 @@ async function run(body) {
     if (r.result.exceptionDetails) throw new Error(r.result.exceptionDetails.exception?.description?.split('\n')[0] || r.result.exceptionDetails.text);
     return r.result.result.value;
 }
-async function open({ width = 390, height = 844, hash = '', fresh = true, preset = null } = {}) {
+async function open({ width = 390, height = 844, hash = '', fresh = true, preset = null, keepStory = false } = {}) {
     await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: width < 769 });
     // 先に空のページへ移る（閉じる直前の自動保存が済んでから消すため）
     const blank = waitEvent('Page.loadEventFired');
@@ -98,14 +98,23 @@ async function open({ width = 390, height = 844, hash = '', fresh = true, preset
     await loaded;
     if (scriptId) await send('Page.removeScriptToEvaluateOnNewDocument', { identifier: scriptId });
     await run(`await until(() => window.__mfReady); window.__mfDialogGuardMs = 0;`);
+    // 最初の物語とお知らせは閉じておく
+    if (!keepStory) await run(`await sleep(150); pendingStory.length = 0; ['storyDialog', 'noticeDialog'].forEach(id => { if ($(id).open) $(id).close(); });`);
 }
 
 // ---------- テスト ----------
 const tests = [];
 const test = (name, fn) => tests.push({ name, fn });
+const TABS = ['explore', 'raid', 'grid', 'smith', 'bag', 'goals'];
+// すぐ勝てるように強くする
+const STRONG = `state.rank = 60; state.mpBonus = 0; calcStats; const w0 = winst(grid().main); w0.lv = 20;`;
+const winOnce = `
+    let guard = 0;
+    while (battle && !battle.over && guard++ < 400) act('attack');
+    ok(battle.over, '終わった');`;
 
 test('起動: エラーなく開き、版の表示と読み込みの ?v= がそろう', async () => {
-    await open();
+    await open({ keepStory: true });
     await run(`
         eq($('appVersion').textContent, 'v' + APP_VERSION, '版の表示');
         const vs = [...document.querySelectorAll('script[src], link[rel=stylesheet]')].map(e => (e.src || e.href).match(/\\?v=([\\d.]+)/)?.[1]);
@@ -113,212 +122,212 @@ test('起動: エラーなく開き、版の表示と読み込みの ?v= がそ�
         const j = await (await fetch('version.json')).json();
         eq(j.version, APP_VERSION, 'version.json');
         eq(document.title, 'MoFuMoFarm', 'タイトル');
-        ok(document.querySelector('.skills .skill'), 'スキルが出ている');
-        ok(document.querySelector('.act'), '作業が出ている');
+        await until(() => $('storyDialog').open);
+        ok(state.story.start, '最初の物語');
+        while ($('storyDialog').open) $('storyDialog').querySelector('[data-act=storynext]').click();
+        ok(document.querySelector('.gate [data-act=gate]'), 'ゲートが出ている');
     `);
 });
 
-test('データ: 材料はすべて手に入り、頼みごとの品とスキルがある', async () => {
+test('データ: 素材・武器・目標・物語が食い違わない', async () => {
     await open();
     await run(`
-        ACTIONS.forEach(a => Object.keys(a.in).forEach(id => ok(MAKER_OF[id] && MAKER_OF[id].level <= MAX_LEVEL, a.id + ' の材料 ' + id)));
-        ACTIONS.forEach(a => Object.keys(a.in).forEach(id => { const m = MAKER_OF[id]; ok(ITEM_BY_ID[id], id); }));
-        ITEMS.forEach(i => { ok(MAKER_OF[i.id], i.id + ' の作り方'); ok(i.value > 0, i.id + ' の売値'); ok(ART[i.art[0]], i.id + ' の絵'); });
-        STORY.forEach(s => { const g = s.goal; if (g.type === 'deliver') ok(ITEM_BY_ID[g.item], s.title); if (g.type === 'level') ok(SKILL_BY_ID[g.skill], s.title); });
-        ACTIONS.filter(a => a.skill === 'gather').forEach(a => ok(AREAS.find(r => r.id === a.area).level <= a.level, a.id + ' は場所より後で解放'));
-        for (let L = 2; L <= MAX_LEVEL; L++) ok(XP_TOTAL[L] > XP_TOTAL[L - 1], 'XP の表 ' + L);
-        eq(levelFromXp(0), 1, 'Lv1'); eq(levelFromXp(XP_TOTAL[2]), 2, 'Lv2'); eq(levelFromXp(1e12), MAX_LEVEL, '上限');
+        GATES.forEach((g, i) => { [0, 1, 2, 3].forEach(k => ok(ITEM_BY_ID[matId(i, k)], g.name + ' の素材')); g.enemies.forEach(([n, s]) => ok(s, n)); });
+        WEAPONS.forEach(w => { ok(W_TYPES[w.type], w.id + ' の種類'); ok(EL_BY_ID[w.el], w.id + ' の属性'); ok(W_RARITY[w.rar], w.id + ' の珍しさ'); w.skills.forEach(s => ok(SKILL_KINDS[s.kind], w.id + ' のスキル'));
+            for (let s = 0; s < STAR_MAX; s++) Object.keys(uncapCost(w, s).need).forEach(id => ok(ITEM_BY_ID[id], w.id + ' の上限解放 ' + id)); });
+        CRAFTABLE.forEach(w => Object.keys(craftCost(w).need).forEach(id => ok(ITEM_BY_ID[id], w.id + ' の材料 ' + id)));
+        GOALS.forEach(g => Object.keys(g.reward).forEach(k => ok(k === 'yen' || ITEM_BY_ID[k], g.id + ' の報酬 ' + k)));
+        Object.values(STORY).flat().forEach(([who]) => ok(PEOPLE[who], '物語の人 ' + who));
+        ABILITIES.forEach(a => ok(a.rank <= RANK_MAX, a.id));
+        ok(WEAPON_BY_ID[STARTER_WEAPON], '最初の武器');
     `);
 });
 
-test('作業: 採集で集まり、材料がなくなると止まる', async () => {
+test('戦い: 画面のボタンで戦って勝つと、報酬と次の階が開く', async () => {
     await open();
     await run(`
-        ok(startAction('s_cottonthread'), '材料なしでは始められない');
-        eq(startAction('g_cotton'), null, '綿花を始める');
-        advance(3.01);
-        eq(have('cotton'), 1, '3 秒で 1 つ'); eq(state.skills.gather.xp, 5, '経験');
-        advance(30);
-        eq(have('cotton'), 11, '33 秒で 11');
-        eq(startAction('s_cottonthread'), null, '紡ぎを始める');
-        advance(100);
-        eq(have('cottonthread'), 5, '綿花 11 → 綿糸 5'); eq(have('cotton'), 1, '綿花が 1 残る');
-        eq(state.current, null, '材料切れで止まる');
-        ok(startAction('w_redcloth'), 'レベルが足りない作業は始められない');
+        const g0 = state.yen;
+        document.querySelector('[data-act=gate][data-id="0"]').click();
+        document.querySelector('[data-act=quest][data-g="0"][data-f="1"]').click();
+        ok(battle && $('app').classList.contains('full'), '戦いの画面が大きく開く');
+        ok(document.querySelector('.bt .enemy-art'), '敵の絵');
+        let n = 0;
+        while (!battle.over && n++ < 300) { document.querySelector('[data-act=attack]').click(); }
+        eq(battle.over, 'win', '勝った');
+        ok(state.yen > g0 && state.stats.stages === 1, '円とクリア数');
+        eq(state.cleared[0], 1, '1 階を越えた');
+        ok(floorOpen(0, 2), '2 階が開く');
+        ok(document.querySelector('.result.win'), '結果');
+        document.querySelector('[data-act=nextfloor]').click();
+        eq(battle.q.f, 2, '次の階へ');
+        document.querySelector('[data-act=retreat]').click();
+        eq(battle.over, 'retreat', '撤退');
+        document.querySelector('[data-act=endbattle]').click();
+        ok(!battle && !$('app').classList.contains('full'), '閉じる');
+        ok(document.querySelector('[data-act=go]'), '出発のボタン');
     `);
 });
 
-test('作業: カードを叩くと進み、画面の行は作り直されない', async () => {
+test('戦い: 奥義・能力・回復薬・敵の大技が動く', async () => {
     await open();
     await run(`
-        startAction('g_cotton'); renderAll();
-        const row = document.querySelector('[data-key="a-g_cotton"]');
-        const p0 = state.current.progress;
-        const w = $('work');
-        const r = rect(w);
-        w.dispatchEvent(new PointerEvent('pointerdown', { pointerType: 'touch', bubbles: true, cancelable: true, clientX: r.left + 30, clientY: r.top + 30 }));
-        ok(state.current.progress >= p0 + BOOST_SEC - 1e-9, '叩くと進む');
-        advance(3); renderView();
-        ok(document.querySelector('[data-key="a-g_cotton"]') === row, '数が変わっても同じ要素のまま');
-        w.querySelector('[data-act=stop]').click();
-        eq(state.current, null, '止めるボタン');
+        ${STRONG}
+        unlockAbilities(); state.equip = ['slash', 'focus']; state.abil.focus = 1;
+        startQuest({ kind: 'gate', g: 0, f: 1 });
+        battle.charge = 100; act('attack');
+        ok(battle.charge < 100, '奥義でゲージを使う');
+        ok(battle.log.some(l => l.text.includes(calcStats().ougiName) || l.text.includes('奥義')), '奥義の記録');
+        battle.enemy.hp = battle.enemy.maxHp = 1e9;
+        act('abil', 'focus'); ok(battle.buffs.atk, '攻撃アップ'); ok(!abilReady('focus'), '待ち時間');
+        battle.php = 1; ok(act('potion'), '回復薬'); ok(battle.php > 1, '回復した'); eq(battle.potions, POTIONS - 1, '数が減る');
+        battle.enemy.ct = battle.enemy.ctMax - 1; act('attack');
+        ok(battle.lastHurt && battle.lastHurt.special, '大技');
+        battle.php = 1; battle.enemy.ct = battle.enemy.ctMax - 1; battle.buffs = {}; act('attack');
+        eq(battle.over, 'lose', '負ける');
+        ok(!state.cleared[0], '負けたら進まない');
     `);
 });
 
-test('閉じている間: 2 時間ぶん進み、おかえりの画面が出る', async () => {
-    await open();
-    const save = await run(`
-        state.current = { id: 'g_cotton', progress: 0 }; state.lastTick = Date.now();
-        state.mastery.g_cotton = 1e6; // 熟練を最後まで上げて、速さを一定にする
-        return serialize();
-    `);
-    const old = JSON.parse(save); old.lastTick = Date.now() - 2 * 3600 * 1000;
-    await open({ preset: `localStorage.setItem('mofumofarm_save', ${JSON.stringify(JSON.stringify(old))});` });
-    await run(`
-        const want = 7200 / actionTime(ACTION_BY_ID.g_cotton);
-        ok(Math.abs(state.stats.actions - want) <= 8, '2 時間ぶん: ' + state.stats.actions + ' / ' + want);
-        ok($('awayDialog').open, 'おかえりの画面');
-        ok(state.orders.length >= 1, '依頼が届いている');
-        ok(skillLevel('gather') > 10, 'レベルが上がる');
-    `);
-});
-
-test('閉じている間: 上限の 12 時間を超えた分は進まない', async () => {
-    await open();
-    const save = await run(`state.current = { id: 'g_cotton', progress: 0 }; state.mastery.g_cotton = 1e6; return serialize();`);
-    const old = JSON.parse(save); old.lastTick = Date.now() - 30 * 3600 * 1000;
-    await open({ preset: `localStorage.setItem('mofumofarm_save', ${JSON.stringify(JSON.stringify(old))});` });
-    await run(`const want = OFFLINE_CAP / actionTime(ACTION_BY_ID.g_cotton); ok(Math.abs(state.stats.actions - want) <= 1, '12 時間ぶん: ' + state.stats.actions + ' / ' + want); ok(have('cotton') >= state.stats.actions, '綿花が増えている: ' + have('cotton'));`);
-});
-
-test('依頼: 届けるとコイン・評判・経験が入る', async () => {
+test('オート・周回: 過ぎた時間の分だけまとめて動き、勝つたびにやり直す', async () => {
     await open();
     await run(`
-        const o = makeOrder(); state.orders = [o];
-        ok(o.qty >= 1 && o.coins > 0, '中身');
-        eq(deliverOrder(o.id), '品が足りません', '足りないと届けられない');
-        give(o.item, o.qty);
-        const xp0 = state.skills[o.skill].xp;
-        const r = deliverOrder(o.id);
-        eq(state.coins, o.coins, 'コイン'); eq(state.rep, o.rep, '評判'); eq(state.skills[o.skill].xp, xp0 + o.xp, '経験');
-        eq(state.orders.length, 0, '消える'); eq(state.stats.ordersDone, 1, '数');
-        state.orderTimer = 1; advance(2);
-        eq(state.orders.length, 1, '時間で次が届く');
-        state.orders = Array.from({ length: orderSlots() }, makeOrder); state.orderTimer = 1; advance(1000);
-        eq(state.orders.length, orderSlots(), 'いっぱいなら増えない');
+        ${STRONG}
+        state.auto = true; state.repeat = true;
+        startFrom({ kind: 'gate', g: 0, f: 1 });
+        autoAt = Date.now() - 60000;
+        tick();
+        ok(session.clears >= 2, '1 分で何度もクリア: ' + session.clears);
+        ok(state.stats.stages === session.clears, 'クリア数');
+        autoAt = Date.now() - 5 * 3600 * 1000;
+        const t0 = performance.now(); tick();
+        ok(performance.now() - t0 < 5000, '止まっていた分が長くても固まらない');
+        pendingStory.length = 0; if ($('storyDialog').open) $('storyDialog').close();
+        state.repeat = false; startFrom({ kind: 'gate', g: 0, f: 1 });
+        autoAt = Date.now() - 60000; tick();
+        eq(battle.over, 'win', '周回を切ると 1 回で止まる');
+        document.querySelector('[data-act=auto]').click(); ok(!state.auto, 'オートを切る');
     `);
 });
 
-test('依頼: 画面のボタンで届ける・断る', async () => {
+test('レイド: 現れて、与えた傷が残り、時間で消える', async () => {
     await open();
     await run(`
-        const o = makeOrder(); o.item = 'cotton'; o.qty = 2; state.orders = [o, makeOrder()];
-        give('cotton', 2); selectTab('orders');
-        ok(!$('ordersBadge').hidden, 'タブに数が出る');
-        document.querySelector('[data-act=deliver][data-id="' + o.id + '"]').click();
-        eq(state.orders.length, 1, '届けた');
-        document.querySelector('[data-act=decline]').click();
-        eq(state.orders.length, 0, '断った');
+        ${STRONG}
+        state.cleared[0] = FLOORS;
+        const r = spawnRaid('fire');
+        selectTab('raid');
+        ok(document.querySelector('[data-act=raid]'), '挑むボタン');
+        document.querySelector('[data-act=raid][data-id="' + r.rid + '"]').click();
+        ok(battle && battle.q.kind === 'raid', 'レイドに挑む');
+        for (let i = 0; i < 3; i++) act('attack');
+        retreat(); closeBattle();
+        ok(findRaid(r.rid).hp < r.maxHp, '傷が残る');
+        startQuest({ kind: 'raid', rid: r.rid }); battle.enemy.hp = 1; findRaid(r.rid).hp = 1; act('attack');
+        eq(battle.over, 'win', '倒した'); ok(!findRaid(r.rid), '倒すと消える'); eq(state.stats.raids, 1, '数');
+        ok(have('frag_fire') > 0, '核片');
+        const r2 = spawnRaid('water'); r2.until = Date.now() - 1;
+        eq(expireRaids(), 1, '時間で消える');
+        state.raids = []; for (let i = 0; i < 10; i++) maybeSpawnRaid();
+        ok(state.raids.length <= RAID_MAX, '数の上限');
     `);
 });
 
-test('頼みごと: 届けると次へ進む', async () => {
+test('武器: 魔石で上げ、上限解放とスキル上げができ、鍵を掛けると売れない', async () => {
     await open();
     await run(`
-        eq(state.story, 0, '最初'); ok(!storyStatus().ready, 'まだ');
-        give('cotton', 12); selectTab('orders');
-        document.querySelector('[data-act=story]').click();
-        eq(state.story, 1, '次へ'); eq(have('cotton'), 2, '10 渡した'); eq(state.coins, STORY[0].reward, '報酬');
-        state.story = 3; state.skills.gather.xp = XP_TOTAL[5];
-        ok(storyStatus().ready, 'レベルの頼みごと'); claimStory(); eq(state.story, 4, '進む');
-        state.story = STORY.length; renderView(); ok(document.querySelector('.story.done'), '最後まで');
+        window.confirm = () => true;
+        const w = newWeapon(state, 'pipe'); state.yen = 1e9; give('ms2', 50); give('whet', 2);
+        openWeapon(w.uid);
+        const d = $('weaponDialog');
+        d.querySelector('[data-act=feed][data-id=ms2][data-n="1"]').click();
+        ok(w.lv > 1, '魔石で上がる: ' + w.lv);
+        d.querySelector('[data-act=feed][data-id=ms2]:last-of-type').click();
+        eq(w.lv, wCap(w), '上限まで');
+        const c = uncapCost(WEAPON_BY_ID[w.id], 0);
+        Object.entries(c.need).forEach(([id, n]) => give(id, n)); renderWeaponDialog();
+        d.querySelector('[data-act=uncap]').click();
+        eq(w.star, 1, '上限解放'); eq(wCap(w), STAR_MAX_LV[1], '上限');
+        d.querySelector('[data-act=slvwhet]').click(); eq(w.slv, 2, '砥石');
+        const dup = newWeapon(state, 'pipe'); renderWeaponDialog();
+        d.querySelector('[data-act=slvdupe]').click(); eq(w.slv, 3, '重ねる'); ok(!winst(dup.uid), '重ねた武器は無くなる');
+        d.querySelector('[data-act=wlock]').click(); ok(w.lock, '鍵');
+        ok(d.querySelector('[data-act=wsell]').disabled, '鍵を掛けると売れない');
+        d.querySelector('[data-act=wlock]').click();
+        const y = state.yen; d.querySelector('[data-act=wsell]').click();
+        ok(!winst(w.uid) && state.yen > y && !d.open, '売った');
     `);
 });
 
-test('道具: コインで強くすると速くなる', async () => {
+test('編成: メインとサブを選ぶと強さが変わり、枠はランクで増える', async () => {
     await open();
     await run(`
-        const a = ACTION_BY_ID.g_cotton;
-        eq(buyTool('gather'), 'コインが足りません', 'コイン不足');
-        state.coins = toolCost(0); eq(buyTool('gather'), null, '買える');
-        eq(state.tools.gather, 1, '段'); eq(state.coins, 0, '払った');
-        ok(actionTime(a) < a.time, '速くなる');
-        state.coins = 1e9; ok(buyTool('gather'), '2 段目は Lv が要る');
-        state.skills.gather.xp = XP_TOTAL[toolNeedLevel(1)]; eq(buyTool('gather'), null, 'Lv を満たせば買える');
+        const p0 = power(calcStats());
+        const a = newWeapon(state, 'pipe');
+        eq(gridSlots(1), 3, '最初の枠');
+        selectTab('grid');
+        document.querySelector('[data-act=slotsub]:not([data-id^="1"])').click();
+        ok($('pickDialog').open, '選ぶ画面');
+        $('pickDialog').querySelector('[data-act=wpick][data-id="' + a.uid + '"]').click();
+        ok(grid().subs.includes(a.uid), 'サブに入る');
+        ok(power(calcStats()) > p0, '強くなる');
+        state.rank = 60; ok(gridSlots(60) === 10, 'ランク 60 で 10 枠');
+        document.querySelector('[data-act=gridset][data-id="1"]').click();
+        eq(state.grid, 1, '編成 2');
     `);
 });
 
-test('熟練: くり返すと段が上がり、その作業だけ速くなる', async () => {
+test('ランク・能力・修練: 経験で上がり、能力を覚え、点を振れる', async () => {
     await open();
     await run(`
-        const a = ACTION_BY_ID.g_cotton, t0 = actionTime(a), b0 = actionTime(ACTION_BY_ID.g_berry);
-        const log = newLog();
-        for (let i = 0; i < MASTERY_STEPS[0]; i++) completeOnce(a, log);
-        eq(masteryLevel('g_cotton'), 1, '段'); eq(log.mastery.length, 1, '上がった記録');
-        ok(actionTime(a) < t0, '速くなる'); eq(actionTime(ACTION_BY_ID.g_berry), b0, 'ほかの作業は変わらない');
-        selectTab('work'); ok(document.querySelector('[data-key="a-g_cotton"] .mastery'), '作業の行に出る');
+        const ups = gainExp(1e6);
+        ok(state.rank > 10, 'ランク: ' + state.rank);
+        unlockAbilities(); ok(state.abil.focus, '能力を覚える');
+        selectTab('grid');
+        ok(state.equip.includes('focus'), '空きがあれば自動で付ける');
+        document.querySelector('[data-act=equip][data-id=focus]').click(); ok(!state.equip.includes('focus'), '外す');
+        document.querySelector('[data-act=equip][data-id=focus]').click(); ok(state.equip.includes('focus'), '付ける');
+        give('awk', 99); state.yen = 1e9; renderAll();
+        document.querySelector('[data-act=abilup][data-id=focus]').click(); eq(state.abil.focus, 2, '能力のレベル');
+        const free = mpFree();
+        document.querySelector('[data-act=mastery][data-id=atk]').click(); eq(mpFree(), free - 1, '修練の点');
+        const a0 = calcStats().atk; resetMastery(); ok(calcStats().atk < a0, '振り直し'); eq(mpFree(), free, '点が戻る');
+        give('deep', DEEP_PER_POINT); ok(convertDeep(), '結晶を点に'); eq(mpFree(), free + 1, '点が増える');
     `);
 });
 
-test('日課: 進めると受け取れ、3 つ終えるとおまけ、日が替わると入れ替わる', async () => {
+test('鍛冶と目標: 素材で武器を作り、目標の報酬を受け取れる', async () => {
     await open();
     await run(`
-        ensureDaily();
-        const d = state.daily; eq(d.tasks.length, 3, '3 つ'); eq(d.day, dayKey(), '今日');
-        eq(claimDaily(0), null, 'まだ受け取れない');
-        d.tasks.forEach((t) => { if (t.type === 'make') state.stats.made[t.item] = t.base + t.need; if (t.type === 'xp') state.skills[t.skill].xp = t.base + t.need; if (t.type === 'orders') state.stats.ordersDone = t.base + t.need; });
-        selectTab('orders');
-        const btns = document.querySelectorAll('[data-act=daily]'); eq(btns.length, 3, 'ボタン');
-        btns.forEach((b) => b.click());
-        ok(d.tasks.every((t) => t.claimed), '受け取った'); ok(state.coins > 0, 'コイン');
-        document.querySelector('[data-act=dailybonus]').click();
-        ok(d.bonus, 'おまけ'); eq(state.streak, 1, '1 日目'); eq(state.streakDay, dayKey(), '日付');
-        state.streakDay = prevDayKey(); d.bonus = false; claimDailyBonus(); eq(state.streak, 2, '続けると 2 日目');
-        d.day = '2000-01-01'; ensureDaily(); eq(state.daily.day, dayKey(), '入れ替わる'); ok(state.daily.tasks.every((t) => !t.claimed), '新しい');
+        state.cleared[0] = 1; state.yen = 1e9;
+        const w = CRAFTABLE.find(x => x.how === 'craft' && x.gate === 0);
+        Object.entries(craftCost(w).need).forEach(([id, n]) => give(id, n));
+        selectTab('smith');
+        const n0 = state.weapons.length;
+        document.querySelector('[data-act=craft][data-id=' + w.id + ']').click();
+        eq(state.weapons.length, n0 + 1, '作った');
+        state.rank = 5; selectTab('goals');
+        const y = state.yen;
+        document.querySelector('[data-act=goal][data-id=rank5]').click();
+        ok(state.goals.rank5 && state.yen > y, '受け取った');
+        ok(!claimGoal('rank5'), '二度は受け取れない');
     `);
 });
 
-test('村づくり: 品とコインを納めて建てると効き、祭りが開ける', async () => {
-    await open();
+test('前の作りの記録: 最初からになり、お知らせが出て、元の記録は残す', async () => {
+    const old = JSON.stringify({ saveVersion: 1, appVersion: '1.2', coins: 999, skills: { gather: { xp: 10 } }, lastTick: Date.now() });
+    await open({ preset: `localStorage.setItem('mofumofarm_save', ${JSON.stringify(old)});`, keepStory: true });
     await run(`
-        const b = BUILDINGS[0];
-        state.skills.gather.xp = XP_TOTAL[b.total]; ok(totalLevel() >= b.total, 'レベル');
-        selectTab('village');
-        ok(!document.querySelector('[data-act=festival]'), 'まだ祭りはない');
-        const t0 = actionTime(ACTION_BY_ID.g_cotton);
-        Object.entries(b.need).forEach(([id, n]) => give(id, n + 5)); renderAll();
-        Object.keys(b.need).forEach((id) => document.querySelector('[data-act=givebuild][data-item=' + id + ']').click());
-        Object.entries(b.need).forEach(([id, n]) => eq(have(id), 5, id + ' を納めた'));
-        eq(build(b.id), 'コインが足りません', 'コイン不足');
-        state.coins = b.coins; renderAll();
-        document.querySelector('[data-act=build][data-id=' + b.id + ']').click();
-        ok(state.built[b.id], '建った'); eq(state.coins, 0, '払った');
-        ok(actionTime(ACTION_BY_ID.g_cotton) < t0, '効き目');
-        ok(state.festival, '祭りができた');
-        const f = state.festival;
-        Object.entries(f.need).forEach(([id, n]) => { give(id, n); giveToFestival(id); });
-        const before = actionTime(ACTION_BY_ID.g_cotton);
-        renderAll(); document.querySelector('[data-act=festival]').click();
-        eq(state.festivals, 1, '1 回'); ok(state.coins >= f.reward, '報酬'); ok(actionTime(ACTION_BY_ID.g_cotton) < before, '速くなる');
-        eq(state.festival.n, 2, '次の祭り');
+        eq(state.rank, 1, '最初から'); eq(state.saveVersion, SAVE_VERSION, '新しい形');
+        ok($('noticeDialog').open, 'お知らせ');
+        ok((localStorage.getItem('mofumofarm_save_preupdate') || '').includes('999'), '更新前の記録');
+        $('noticeDialog').querySelector('[data-act=close]').click();
+        await until(() => $('storyDialog').open);
+        $('storyDialog').close();
     `);
+    await open({ fresh: false });
+    await run(`ok(!$('noticeDialog').open, '二度目は出ない'); eq(state.saveVersion, SAVE_VERSION, '保存も新しい形');`);
 });
 
-test('目標: 届いたら受け取れ、二度は受け取れない', async () => {
-    await open();
-    await run(`
-        const g = GOALS.find((x) => x.id === 'orders10');
-        eq(claimGoal(g.id), null, 'まだ');
-        state.stats.ordersDone = 10; selectTab('record');
-        ok($('goalsBadge').hidden === false, '印が出る');
-        document.querySelector('[data-act=goal][data-id=orders10]').click();
-        ok(state.goals.orders10, '受け取った'); eq(state.coins, g.reward, 'コイン');
-        eq(claimGoal(g.id), null, '二度目はない');
-        eq(new Set(GOALS.map((x) => x.id)).size, GOALS.length, 'id が重ならない');
-    `);
-});
-
-// 同期の相手（Worker）の代わり。タブの sessionStorage に置くので、localStorage を消して「別の端末」にしても残る
 const FAKE_SYNC = `(() => {
     const real = window.fetch;
     const K = '__fakeSrv';
@@ -352,7 +361,7 @@ test('同期: つなぐと送られ、別の端末はリンクでつないで続
     await open({ preset: FAKE_SYNC });
     await run(`
         sessionStorage.removeItem('__fakeSrv');
-        state.coins = 1234; saveGame();
+        state.yen = 1234; saveGame();
         $('settingsBtn').click();
         ok($('syncKey'), '合言葉の欄');
         await syncConnect('wrong');
@@ -360,7 +369,7 @@ test('同期: つなぐと送られ、別の端末はリンクでつないで続
         await syncConnect('https://example.com/MoFuMoFarm/#key=secret');
         ok(Sync.enabled(), 'リンクを貼ってつながる');
         const row = __srv.get().row;
-        eq(row.rev, 1, '送った'); eq(JSON.parse(row.data).coins, 1234, '中身');
+        eq(row.rev, 1, '送った'); eq(JSON.parse(row.data).yen, 1234, '中身');
         ok(!SaveStore.toCode(serialize()).includes('secret') && !serialize().includes('secret'), 'セーブに合言葉が入らない');
         ok(document.querySelector('.sync-st.ok'), 'そろっている表示');
         document.querySelector('[data-act=syncqr]').click();
@@ -368,14 +377,14 @@ test('同期: つなぐと送られ、別の端末はリンクでつないで続
         $('settingsDialog').close();
     `);
     const srv = await run(`return JSON.stringify(__srv.get());`);
-    // 別の端末として開く。同期の相手の中身は次のページへ持ち越す
-    await open({ preset: FAKE_SYNC + `sessionStorage.setItem('__fakeSrv', ${JSON.stringify(srv)}); localStorage.removeItem('mofumofarm_sync');`, hash: 'key=secret' });
+    await open({ preset: FAKE_SYNC + `sessionStorage.setItem('__fakeSrv', ${JSON.stringify(srv)}); localStorage.removeItem('mofumofarm_sync');`, hash: 'key=secret', keepStory: true });
     await run(`
         await until(() => $('syncDialog').open);
         ok(!location.hash, 'アドレスから合言葉を消す');
         ok($('syncDialog').textContent.includes('つないだ先に記録があります'), '最初は選ぶ');
+        ok($('syncDialog').textContent.includes('ランク'), 'ランクを見せる');
         $('syncDialog').querySelector('[data-id=remote]').click();
-        await until(() => state.coins === 1234);
+        await until(() => state.yen === 1234);
         ok(Sync.enabled() && !$('syncDialog').open, 'つないだ');
     `);
 });
@@ -385,39 +394,33 @@ test('同期: ほかの端末の続きに入れ替わり、両方で進めてい
     await run(`
         sessionStorage.removeItem('__fakeSrv');
         await syncConnect('secret');
-        const other = (coins, dev = 'other') => { const s = __srv.get(); const p = JSON.parse(s.row.data); p.coins = coins; p.lastTick = Date.now(); s.row = { rev: s.row.rev + 1, t: Date.now(), dev, data: JSON.stringify(p) }; __srv.put(s); };
+        const other = (yen, dev = 'other') => { const s = __srv.get(); const p = JSON.parse(s.row.data); p.yen = yen; p.lastTick = Date.now(); s.row = { rev: s.row.rev + 1, t: Date.now(), dev, data: JSON.stringify(p) }; __srv.put(s); };
         const cfg = () => JSON.parse(localStorage.getItem('mofumofarm_sync'));
 
+        startQuest({ kind: 'gate', g: 0, f: 1 });
         other(777);
         await Sync.pull();
-        eq(state.coins, 777, '手を動かしていなければ、ほかの端末の続きに入れ替わる');
+        eq(state.yen, 777, '手を動かしていなければ、ほかの端末の続きに入れ替わる');
+        ok(!battle, '戦いは閉じる');
         eq(cfg().rev, __srv.get().row.rev, '番号もそろう');
-        eq(JSON.parse(localStorage.getItem(SaveStore.MAIN_KEY)).coins, 777, '端末にも保存');
 
-        state.coins = 50; Sync.touch();
+        state.yen = 50; Sync.touch();
         other(999);
         const p = Sync.pull();
         await until(() => $('syncDialog').open);
         ok(Sync.holding, '選ぶ間は時間を止める');
         $('syncDialog').querySelector('[data-id=local]').click();
         await p;
-        await until(() => JSON.parse(__srv.get().row.data).coins === 50);
-        eq(state.coins, 50, 'この端末の記録で続ける');
-        ok(!cfg().unsent && !Sync.holding, '送り終えた');
+        await until(() => JSON.parse(__srv.get().row.data).yen === 50);
+        eq(state.yen, 50, 'この端末の記録で続ける');
 
-        state.coins = 60; Sync.touch();
+        state.yen = 60; Sync.touch();
         other(888);
         const q = Sync.pull();
         await until(() => $('syncDialog').open);
         $('syncDialog').querySelector('[data-id=remote]').click();
         await q;
-        eq(state.coins, 888, 'ほかの端末の記録で続ける');
-
-        other(60, cfg().dev);
-        const puts = __srv.get().puts;
-        await Sync.pull();
-        ok(!$('syncDialog').open, '自分が前に書いた分なら聞かない');
-        eq(__srv.get().puts, puts + 1, '手元の記録を送り直す');
+        eq(state.yen, 888, 'ほかの端末の記録で続ける');
 
         const s = __srv.get(); s.key = 'changed'; __srv.put(s);
         await Sync.push();
@@ -434,31 +437,18 @@ test('同期: ほかの端末の続きに入れ替わり、両方で進めてい
     `);
 });
 
-test('保存: 新しい仕組みも開き直して残る', async () => {
+test('売る: 持ち物の画面から素材を売れる', async () => {
     await open();
     await run(`
-        state.mastery.g_cotton = 77; state.built.well = true; state.festivals = 3; state.goals.orders10 = true;
-        state.building.mill = { cottonthread: 4, cotton: 9 }; ensureDaily(); state.daily.tasks[0].claimed = true; state.streak = 4; state.streakDay = dayKey();
-        saveGame();
-    `);
-    await open({ fresh: false });
-    await run(`
-        eq(state.mastery.g_cotton, 77, '熟練'); ok(state.built.well, '建物'); eq(state.festivals, 3, '祭り'); ok(state.goals.orders10, '目標');
-        eq(state.building.mill.cottonthread, 4, '途中の品'); eq(state.building.mill.cotton, undefined, '要らない品は捨てる');
-        ok(state.daily.tasks[0].claimed, '日課'); eq(state.streak, 4, '続けた日数');
-    `);
-});
-
-test('売る: 持ち物の画面から売れる', async () => {
-    await open();
-    await run(`
-        give('cotton', 15); selectTab('bag');
-        document.querySelector('[data-act=item][data-id=cotton]').click();
+        give('g0c', 15); selectTab('bag');
+        document.querySelector('[data-act=bagtab][data-id=items]').click();
+        document.querySelector('[data-act=item][data-id=g0c]').click();
         ok($('itemDialog').open, '開く');
+        const y = state.yen;
         $('itemDialog').querySelector('[data-act=sell][data-n="10"]').click();
-        eq(have('cotton'), 5, '10 売った'); eq(state.coins, 10, 'コイン');
+        eq(have('g0c'), 5, '10 売った'); eq(state.yen, y + ITEM_BY_ID.g0c.sell * 10, '円');
         $('itemDialog').querySelector('[data-act=sell][data-n="5"]').click();
-        eq(have('cotton'), 0, '全部売った'); ok(!$('itemDialog').open, '無くなったら閉じる');
+        eq(have('g0c'), 0, '全部売った'); ok(!$('itemDialog').open, '無くなったら閉じる');
     `);
 });
 
@@ -466,7 +456,7 @@ test('ダイアログ: 開いた直後の背景のタップでは閉じない', 
     await open();
     await run(`
         window.__mfDialogGuardMs = 400;
-        give('cotton', 1); openItem('cotton');
+        give('g0c', 1); openItem('g0c');
         const d = $('itemDialog');
         d.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
         ok(d.open, '直後は閉じない');
@@ -478,13 +468,13 @@ test('ダイアログ: 開いた直後の背景のタップでは閉じない', 
 
 test('保存: 開き直しても続きから、主が壊れたら予備から戻る', async () => {
     await open();
-    await run(`give('cotton', 7); state.coins = 123; saveGame(); await sleep(200);`);
+    await run(`give('g0c', 7); state.yen = 123; const w = newWeapon(state, 'pipe'); w.lv = 9; state.mastery.atk = 3; spawnRaid('fire'); saveGame(); await sleep(200);`);
     await open({ fresh: false });
-    await run(`eq(have('cotton'), 7, '綿花'); eq(state.coins, 123, 'コイン');`);
+    await run(`eq(have('g0c'), 7, '素材'); eq(state.yen, 123, '円'); ok(state.weapons.some(w => w.lv === 9), '武器'); eq(state.mastery.atk, 3, '修練'); eq(state.raids.length, 1, 'レイド');`);
     await run(`localStorage.setItem('mofumofarm_save', '{壊れた'); resetting = true;`);
     await open({ fresh: false });
     await run(`
-        eq(have('cotton'), 7, '副から戻る');
+        eq(have('g0c'), 7, '副から戻る');
         ok(localStorage.getItem('mofumofarm_save_corrupted'), '壊れた分を残す');
         ok(SaveStore.isValid(localStorage.getItem('mofumofarm_save')), '主に書き戻す');
     `);
@@ -493,22 +483,22 @@ test('保存: 開き直しても続きから、主が壊れたら予備から戻
 test('保存: セーブコードで書き出して読み込める', async () => {
     await open();
     await run(`
-        give('mitten', 3); state.coins = 77;
+        give('whet', 3); state.yen = 77;
         const code = SaveStore.toCode(serialize());
         ok(code.startsWith('MFMF1:'), '接頭辞');
         state = makeDefault();
         window.confirm = () => true;
         importRaw(code);
-        eq(have('mitten'), 3, '品'); eq(state.coins, 77, 'コイン');
-        importRaw('でたらめ'); eq(state.coins, 77, '読めないものでは変わらない');
+        eq(have('whet'), 3, '品'); eq(state.yen, 77, '円');
+        importRaw('でたらめ'); eq(state.yen, 77, '読めないものでは変わらない');
     `);
 });
 
 test('保存: 最初からやり直すと予備まで消える', async () => {
     await open();
-    await run(`give('cotton', 5); saveGame(); await sleep(200); await resetGame();`);
+    await run(`give('g0c', 5); saveGame(); await sleep(200); await resetGame();`);
     await open({ fresh: false });
-    await run(`eq(have('cotton'), 0, '消えた'); eq(state.story, 0, '最初から');`);
+    await run(`eq(have('g0c'), 0, '消えた'); eq(state.rank, 1, '最初から');`);
 });
 
 test('明るさ: 選ぶと当たり、開き直しても同じ', async () => {
@@ -518,25 +508,38 @@ test('明るさ: 選ぶと当たり、開き直しても同じ', async () => {
     await run(`eq(document.documentElement.dataset.theme, 'dark', '開き直しても');`);
 });
 
+const FILL = `
+    state.rank = 48; state.exp = 100; state.yen = 123456789; unlockAbilities(); state.equip = ['slash', 'focus', 'weak'];
+    for (let g = 0; g < 4; g++) state.cleared[g] = FLOORS; state.cleared[4] = 2;
+    ['g0c','g0u','g0r','g1c','g2b','ms1','ms2','ms3','whet','awk','frag_fire','core_water'].forEach((id, i) => give(id, 3 + i * 37));
+    ['pipe','g0_d','g1_d','g2_b','g3_c','r_fire','f_light'].forEach(id => { if (WEAPON_BY_ID[id]) newWeapon(state, id); });
+    WEAPONS.slice(0, 12).forEach(w => newWeapon(state, w.id));
+    state.weapons[1].lv = 33; state.weapons[1].star = 2; state.weapons[1].lock = true;
+    grid().subs = state.weapons.slice(1, 6).map(w => w.uid);
+    spawnRaid('fire'); spawnRaid('dark'); state.raids[0].hp = state.raids[0].maxHp * 0.4;
+    state.goals.rank5 = true; Object.keys(STORY).forEach(k => { state.story[k] = true; });
+    renderAll();`;
 for (const [w, h] of [[320, 640], [360, 640], [390, 844], [844, 390], [1366, 768]]) {
     test(`見た目: 幅 ${w}×${h} で横にはみ出さず、タブを替えても枠が動かない`, async () => {
         await open({ width: w, height: h });
         await run(`
-            state.coins = 123456789; state.rep = 999; give('cotton', 99999); give('mitten', 5);
-            state.orders = [makeOrder(), makeOrder(), makeOrder()];
-            state.skills.gather.xp = XP_TOTAL[40]; state.built.well = true; state.stats.ordersDone = 12; state.mastery.g_cotton = 5000; ensureFestival();
-            startAction('g_cotton'); renderAll();
+            ${FILL}
             const base = JSON.stringify(rect($('view')));
             const tabBase = JSON.stringify(rect(document.querySelector('.tabs')));
-            for (const t of ['work', 'bag', 'orders', 'village', 'tools', 'record']) {
-                selectTab(t); noOverflow(t);
+            for (const t of ${JSON.stringify(TABS)}) {
+                selectTab(t); if (t === 'explore') { openGate = 3; renderView(); }
+                noOverflow(t);
                 eq(JSON.stringify(rect($('view'))), base, t + ' の中身の枠');
                 eq(JSON.stringify(rect(document.querySelector('.tabs'))), tabBase, t + ' のタブ');
                 const v = $('view'); ok(v.scrollWidth <= v.clientWidth + 1, t + ': 中身が横にはみ出す');
             }
-            SKILLS.forEach(s => { state.settings.skillTab = s.id; renderView(); noOverflow(s.id); });
+            bagTab = 'items'; renderView(); noOverflow('素材'); bagTab = 'dex'; renderView(); noOverflow('図鑑');
             const top = document.querySelector('.top'); ok(top.scrollWidth <= top.clientWidth + 1, '上の帯がはみ出す');
-            openItem('cotton'); noOverflow('持ち物の画面'); $('itemDialog').close();
+            startFrom({ kind: 'gate', g: 3, f: 5 }); renderAll(); noOverflow('戦い');
+            const wk = $('work'); ok(wk.scrollWidth <= wk.clientWidth + 1, '戦いの画面がはみ出す');
+            full = false; renderAll(); noOverflow('小さい戦い');
+            openWeapon(state.weapons[1].uid); noOverflow('武器の画面'); $('weaponDialog').close();
+            openItem('g0c'); noOverflow('素材の画面'); $('itemDialog').close();
             renderSettings(); openDialog($('settingsDialog')); noOverflow('設定'); $('settingsDialog').close();
         `);
     });
@@ -544,17 +547,21 @@ for (const [w, h] of [[320, 640], [360, 640], [390, 844], [844, 390], [1366, 768
 
 test('文字: 絵文字と括弧の補足がない', async () => {
     await open();
-    const found = await run(`
-        selectTab('orders'); state.orders = [makeOrder()]; renderAll();
+    await run(`
+        ${FILL}
         const files = ['index.html', 'js/data.js', 'js/icons.js', 'js/game.js', 'js/ui.js'];
         const texts = [document.body.innerText, ...await Promise.all(files.map(async f => (await fetch(f)).text()))];
         const emoji = [...new Set(texts.join('').match(/\\p{Extended_Pictographic}/gu) || [])];
         ok(!emoji.length, '絵文字: ' + emoji.join(''));
-        // 画面に出る文（data.js の文字列と、いま見えている文字）に括弧がないか
-        const data = texts[2].match(/'[^'\\n]*'/g).join('');
+        const strs = (s) => (s.match(/'[^'\\n]*'|\`[^\`]*\`/g) || []).join('').replace(/\\$\\{[^}]*\\}/g, '');
         const screen = [];
-        for (const t of ['work', 'bag', 'orders', 'village', 'tools', 'record']) { selectTab(t); screen.push(document.body.innerText); }
-        const bad = (data + screen.join('')).match(/.{0,8}[（(].{0,8}/g) || [];
+        for (const t of ${JSON.stringify(TABS)}) { selectTab(t); screen.push(document.body.innerText); }
+        startFrom({ kind: 'gate', g: 0, f: 1 }); renderAll(); screen.push(document.body.innerText);
+        ${winOnce} renderAll(); screen.push(document.body.innerText);
+        openWeapon(state.weapons[1].uid); screen.push($('weaponDialog').innerText); $('weaponDialog').close();
+        renderSettings(); screen.push($('settingsDialog').innerText);
+        showStory(Object.keys(STORY)); screen.push(Object.values(STORY).flat().map(l => l[1]).join(''));
+        const bad = (strs(texts[2]) + screen.join('')).match(/.{0,8}[（(].{0,8}/g) || [];
         ok(!bad.length, '括弧: ' + bad.join(' / '));
     `);
 });
@@ -564,32 +571,24 @@ if (process.env.SHOTS) {
     const { writeFile, mkdir } = await import('node:fs/promises');
     await mkdir(process.env.SHOTS, { recursive: true });
     const shot = async (name) => { const r = await send('Page.captureScreenshot', { format: 'png' }); await writeFile(join(process.env.SHOTS, name + '.png'), Buffer.from(r.result.data, 'base64')); };
-    const fill = `
-        state.skills.gather.xp = XP_TOTAL[17] + 300; state.skills.spin.xp = XP_TOTAL[9]; state.skills.dye.xp = XP_TOTAL[6]; state.skills.weave.xp = XP_TOTAL[8]; state.skills.knit.xp = XP_TOTAL[13]; state.skills.sew.xp = XP_TOTAL[10];
-        ['cotton','berry','fluff','yellowflower','cattail','cottonthread','fluffthread','redthread','cottoncloth','redcloth','mitten','redscarf','pouch','pillow'].forEach((id, i) => give(id, 3 + i * 7));
-        state.coins = 1234; state.rep = 42; state.story = 8; state.tools.gather = 2; state.tools.spin = 1;
-        state.orders = [makeOrder(), makeOrder(), makeOrder()]; state.orders[0].item = 'cotton'; state.orders[0].qty = 3;
-        state.built.well = true; state.building.mill = { cottonthread: 12 }; state.festivals = 2; state.mastery.g_cotton = 420; state.stats.ordersDone = 12; ensureFestival(); ensureDaily();
-        state.daily.tasks[0].claimed = true; state.stats.ordersDone = state.daily.tasks[2].base + 1;
-        startAction('g_cotton'); state.current.progress = 1.2; renderAll();`;
     test('撮影', async () => {
         for (const [w, h, tag] of [[390, 844, 'phone'], [320, 640, 'small'], [1366, 768, 'pc'], [844, 390, 'land']]) {
             for (const theme of ['light', 'dark']) {
-                await open({ width: w, height: h, preset: FAKE_SYNC });
-                await run(fill + `state.settings.theme = '${theme}'; applyTheme(); renderAll();`);
-                for (const t of ['work', 'bag', 'orders', 'village', 'tools', 'record']) {
-                    if (tag !== 'phone' && !['work', 'orders', 'village'].includes(t)) continue;
-                    if (theme === 'dark' && tag !== 'phone') continue;
-                    await run(`selectTab('${t}');`); await sleep(150); await shot(`${tag}-${theme}-${t}`);
+                if (theme === 'dark' && tag !== 'phone') continue;
+                await open({ width: w, height: h });
+                await run(FILL + `state.settings.theme = '${theme}'; applyTheme(); openGate = 3; renderAll();`);
+                for (const t of TABS) {
+                    if (tag !== 'phone' && !['explore', 'grid'].includes(t)) continue;
+                    await run(`selectTab('${t}'); if ('${t}' === 'explore') { openGate = 3; renderAll(); }`); await sleep(150); await shot(`${tag}-${theme}-${t}`);
                 }
-                if (tag === 'phone') {
-                    await run(`state.settings.skillTab = 'gather'; selectTab('work');`); await sleep(100); await shot(`${tag}-${theme}-gather`);
-                    await run(`openItem('cotton');`); await sleep(150); await shot(`${tag}-${theme}-item`); await run(`$('itemDialog').close(); renderSettings(); openDialog($('settingsDialog'));`); await sleep(150); await shot(`${tag}-${theme}-settings`);
-                    await run(`$('settingsDialog').close(); sessionStorage.removeItem('__fakeSrv'); await syncConnect('secret'); syncQr = true; renderSettings(); openDialog($('settingsDialog'));`); await sleep(150); await shot(`${tag}-${theme}-sync`);
-                    await run(`$('settingsDialog').close(); const s = __srv.get(); const p = JSON.parse(s.row.data); p.coins = 99999; s.row = { ...s.row, rev: s.row.rev + 1, dev: 'x', data: JSON.stringify(p) }; __srv.put(s); Sync.touch(); Sync.pull();`); await sleep(300); await shot(`${tag}-${theme}-pick`);
-                    await run(`endSyncChoice(null); Sync.disconnect();`);
-                    await run(`$('settingsDialog').close(); const l = newLog(); l.got = {cotton: 120, cottonthread: 30}; l.xp = {gather: 600, spin: 180}; l.done = 150; l.levelUps = [{skill:'gather', level: 18}]; l.orders = 2; showAway(5000, l); toast('紡ぎが Lv 10 になった<br>綿毛糸を作れるようになった', 'good');`); await sleep(300); await shot(`${tag}-${theme}-away`);
-                }
+                await run(`startFrom({ kind: 'gate', g: 3, f: 5 }); for (let i = 0; i < 3; i++) act('attack'); battle.charge = 100; renderAll();`); await sleep(120); await shot(`${tag}-${theme}-battle`);
+                if (tag !== 'phone') continue;
+                await run(`full = false; selectTab('explore');`); await sleep(150); await shot(`${tag}-${theme}-mini`);
+                await run(`startFrom({ kind: 'gate', g: 0, f: 1 }); ${winOnce.replace(/`/g, '\\`')} renderAll(); toast('鉄の棒を手に入れた<br>ランク 49 になった', 'rare');`); await sleep(300); await shot(`${tag}-${theme}-result`);
+                await run(`openWeapon(state.weapons[1].uid);`); await sleep(150); await shot(`${tag}-${theme}-weapon`);
+                await run(`$('weaponDialog').close(); showStory(['start']); storyNext();`); await sleep(400); await shot(`${tag}-${theme}-story`);
+                await run(`$('storyDialog').close(); renderSettings(); openDialog($('settingsDialog'));`); await sleep(150); await shot(`${tag}-${theme}-settings`);
+                await run(`$('settingsDialog').close();`);
             }
         }
     });

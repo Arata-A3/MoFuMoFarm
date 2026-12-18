@@ -1,274 +1,385 @@
-// ゲームのデータ: スキル・場所・素材と品物・作業・道具・村の頼みごと・依頼を出す人
+// ゲームの表: 属性・ゲート・敵・素材・武器・能力・修練・物語・目標
 'use strict';
 
-const MAX_LEVEL = 99;
-
-// 各レベルに達するのに要る経験の合計（XP_TOTAL[L] = Lv L になるのに要る合計）
-const XP_TOTAL = (() => {
-    const t = [0, 0];
-    for (let L = 1; L < MAX_LEVEL; L++) t.push(t[L] + Math.round(20 * Math.pow(L, 1.6) + 10 * Math.pow(1.08, L)));
-    return t;
-})();
-
-const SKILLS = [
-    { id: 'gather', name: '採集', icon: 'basket', desc: '野や森をめぐって、ふわふわの素材を集める' },
-    { id: 'spin', name: '紡ぎ', icon: 'wheel', desc: '素材をよって糸にする' },
-    { id: 'dye', name: '染め', icon: 'pot', desc: '花や葉で糸に色を付ける' },
-    { id: 'weave', name: '織り', icon: 'loom', desc: '糸を機で織って布にする' },
-    { id: 'knit', name: '編み物', icon: 'needles', desc: '糸を編んで身に着ける物を作る' },
-    { id: 'sew', name: '仕立て', icon: 'scissors', desc: '布を縫って暮らしの品を作る' },
+// ---------- 属性 ----------
+const ELEMENTS = [
+    { id: 'fire', name: '火', color: '#e0552f' },
+    { id: 'water', name: '水', color: '#2f86d6' },
+    { id: 'earth', name: '土', color: '#b0812d' },
+    { id: 'wind', name: '風', color: '#3aa45b' },
+    { id: 'light', name: '光', color: '#d2a91c' },
+    { id: 'dark', name: '闇', color: '#8a55c9' },
 ];
-const SKILL_BY_ID = Object.fromEntries(SKILLS.map((s) => [s.id, s]));
+const EL_BY_ID = Object.fromEntries(ELEMENTS.map((e) => [e.id, e]));
+// 有利な相手: 火→風→土→水→火、光と闇はたがいに有利
+const ADVANTAGE = { fire: 'wind', wind: 'earth', earth: 'water', water: 'fire', light: 'dark', dark: 'light' };
+const hasAdv = (a, b) => ADVANTAGE[a] === b;
+const ADV_DMG = 1.5;     // 有利な属性で攻めたとき
+const DISADV_DMG = 0.75; // 不利な属性で攻めたとき
+const ADV_CUT = 0.8;     // 有利な相手から受けるダメージ
+const DISADV_CUT = 1.25; // 不利な相手から受けるダメージ
 
-const AREAS = [
-    { id: 'field', name: 'わた野原', level: 1, desc: '村のすぐ外。白い綿花が風にゆれている' },
-    { id: 'hill', name: 'たんぽぽの丘', level: 8, desc: '綿毛が空へ舞い上がる、日当たりのよい丘' },
-    { id: 'forest', name: '苔むす森', level: 15, desc: 'しっとりと静かな森。水辺に穂が並ぶ' },
-    { id: 'valley', name: '霧の谷', level: 28, desc: '朝霧が綿のように溜まる、ひんやりした谷' },
-    { id: 'peak', name: '雲の峰', level: 40, desc: '手を伸ばせば雲に届く、高い山の上' },
-    { id: 'starfield', name: '星降る原', level: 55, desc: '夜ごと星のかけらが降り積もる、果ての野' },
+// ---------- 素材の珍しさ ----------
+const RARITY = [
+    null,
+    { name: 'ふつう', cls: 'r1' },
+    { name: '良品', cls: 'r2' },
+    { name: 'レア', cls: 'r3' },
+    { name: '超レア', cls: 'r4' },
 ];
+// 武器の珍しさ
+const W_RARITY = {
+    N: { mul: 1, exp: 0.6, skill: 0.6, sell: 20 },
+    R: { mul: 1.35, exp: 0.8, skill: 0.8, sell: 80 },
+    SR: { mul: 1.8, exp: 1, skill: 1, sell: 400 },
+    SSR: { mul: 2.4, exp: 1.3, skill: 1.4, sell: 3000 },
+};
 
-// 素材と品物。value は売値（作る物は材料から自動で決める）。art は絵の形と色
-const ITEMS = [
-    // 採集
-    { id: 'cotton', name: '綿花', kind: 'raw', value: 1, art: ['boll', '#ffffff'], desc: 'ふっくら開いた綿の実。いちばん身近なふわふわ' },
-    { id: 'berry', name: '野いちご', kind: 'raw', value: 2, art: ['berry', '#e0565b'], desc: '甘酸っぱい実。つぶすと赤い汁が出る' },
-    { id: 'fluff', name: '綿毛', kind: 'raw', value: 4, art: ['clock', '#f4f1e6'], desc: 'たんぽぽの綿毛。軽くてやわらかい' },
-    { id: 'yellowflower', name: '黄花', kind: 'raw', value: 5, art: ['flower', '#f2c94c'], desc: '丘に咲く黄色い花。明るい色に染まる' },
-    { id: 'cattail', name: 'ガマの穂', kind: 'raw', value: 7, art: ['cattail', '#9a6a43'], desc: 'ほぐすと中から綿がたくさん出てくる' },
-    { id: 'indigo', name: '藍の葉', kind: 'raw', value: 10, art: ['leaf', '#3f5fa8'], desc: '深い青に染まる葉。森の奥に生える' },
-    { id: 'mistcotton', name: '霧綿', kind: 'raw', value: 15, art: ['mist', '#cfe3ec'], desc: '霧が固まってできた綿。ひんやりしている' },
-    { id: 'eveningprimrose', name: '月見草', kind: 'raw', value: 18, art: ['flower', '#b48ad8'], desc: '夜に咲く花。やさしい紫に染まる' },
-    { id: 'cloudpiece', name: '雲のかけら', kind: 'raw', value: 26, art: ['cloud', '#ffffff'], desc: '峰に引っかかった雲。つかめるほどふわふわ' },
-    { id: 'starcotton', name: '星綿', kind: 'raw', value: 40, art: ['starfluff', '#fff4c2'], desc: '星明かりを吸った綿。うっすら光っている' },
-    { id: 'stardew', name: '星の雫', kind: 'raw', value: 55, art: ['drop', '#f5c542'], desc: '夜明けに草の先に残る、金色の雫' },
-    // 紡ぎ
-    { id: 'cottonthread', name: '綿糸', kind: 'thread', art: ['spool', '#f6f1e7'], desc: 'すべての手仕事のはじまりになる糸' },
-    { id: 'fluffthread', name: '綿毛糸', kind: 'thread', art: ['spool', '#f7efcf'], desc: '綿毛をよった、軽くて暖かい糸' },
-    { id: 'stuffing', name: '詰め綿', kind: 'thread', art: ['puffpile', '#efe6d6'], desc: 'ガマの穂からとった綿。中に詰めるとふかふかになる' },
-    { id: 'mistthread', name: '霧糸', kind: 'thread', art: ['spool', '#cfe3ec'], desc: '霧綿をよった、さらりとした糸' },
-    { id: 'cloudthread', name: '雲糸', kind: 'thread', art: ['spool', '#ffffff'], desc: '雲をよった、とても軽い糸' },
-    { id: 'starthread', name: '星糸', kind: 'thread', art: ['spool', '#fff0a8'], desc: '星綿をよった、ほのかに光る糸' },
-    // 染め
-    { id: 'redthread', name: '赤糸', kind: 'thread', art: ['spool', '#e0565b'], desc: '野いちごで染めた赤い糸' },
-    { id: 'yellowthread', name: '黄糸', kind: 'thread', art: ['spool', '#f2c94c'], desc: '黄花で染めた綿毛糸' },
-    { id: 'bluethread', name: '藍糸', kind: 'thread', art: ['spool', '#3f5fa8'], desc: '藍の葉で染めた深い青の糸' },
-    { id: 'purplethread', name: '紫の霧糸', kind: 'thread', art: ['spool', '#b48ad8'], desc: '月見草で染めた霧糸' },
-    { id: 'goldthread', name: '金の星糸', kind: 'thread', art: ['spool', '#f5c542'], desc: '星の雫で染めた、きらめく糸' },
-    // 織り
-    { id: 'cottoncloth', name: '綿布', kind: 'cloth', art: ['cloth', '#f3ece0'], desc: '素朴でじょうぶな布' },
-    { id: 'redcloth', name: '赤い布', kind: 'cloth', art: ['cloth', '#e0565b'], desc: '赤糸で織った布' },
-    { id: 'fluffcloth', name: 'ふわ布', kind: 'cloth', art: ['cloth', '#f7efcf'], desc: '綿毛糸で織った、ふわふわの布' },
-    { id: 'yellowcloth', name: '黄色い布', kind: 'cloth', art: ['cloth', '#f2c94c'], desc: 'お日さまの色の布' },
-    { id: 'bluecloth', name: '藍染め布', kind: 'cloth', art: ['cloth', '#3f5fa8'], desc: '深い青の、品のよい布' },
-    { id: 'mistcloth', name: '霧の紗', kind: 'cloth', art: ['cloth', '#cfe3ec'], desc: '透けるほど薄い、霧の布' },
-    { id: 'cloudcloth', name: '雲の布', kind: 'cloth', art: ['cloth', '#ffffff'], desc: '持っているのを忘れるほど軽い布' },
-    { id: 'starcloth', name: '星の布', kind: 'cloth', art: ['cloth', '#fff0a8'], desc: '夜空のようにほのかに光る布' },
-    // 編み物
-    { id: 'mitten', name: '綿の手袋', kind: 'goods', art: ['mitten', '#f3ece0'], desc: '冬の朝の水仕事に欠かせない' },
-    { id: 'redscarf', name: '赤いマフラー', kind: 'goods', art: ['scarf', '#e0565b'], desc: '村の子どもたちに大人気' },
-    { id: 'fluffhat', name: '綿毛の帽子', kind: 'goods', art: ['hat', '#f7efcf'], desc: 'かぶると耳までぽかぽか' },
-    { id: 'yellowsweater', name: '黄色いセーター', kind: 'goods', art: ['sweater', '#f2c94c'], desc: '着るだけで気分が明るくなる' },
-    { id: 'bluesocks', name: '藍の靴下', kind: 'goods', art: ['socks', '#3f5fa8'], desc: '旅人がまとめて買っていく' },
-    { id: 'mistshawl', name: '霧のショール', kind: 'goods', art: ['shawl', '#b48ad8'], desc: '肩にかけると、ひんやり心地よい' },
-    { id: 'cloudsweater', name: '雲のセーター', kind: 'goods', art: ['sweater', '#ffffff'], desc: '雲に包まれているような着心地' },
-    { id: 'starscarf', name: '星のマフラー', kind: 'goods', art: ['scarf', '#f5c542'], desc: '夜道でもほのかに光る' },
-    // 仕立て
-    { id: 'pouch', name: '綿の巾着', kind: 'goods', art: ['pouch', '#f3ece0'], desc: 'お菓子や小銭を入れておく袋' },
-    { id: 'pillow', name: 'ふかふか枕', kind: 'goods', art: ['pillow', '#f3ece0'], desc: '頭をのせると、すぐに眠くなる' },
-    { id: 'redcushion', name: '赤いクッション', kind: 'goods', art: ['cushion', '#e0565b'], desc: '宿屋の椅子にひとつずつ' },
-    { id: 'blanket', name: 'ふわふわ毛布', kind: 'goods', art: ['blanket', '#f7efcf'], desc: 'くるまると出られなくなる' },
-    { id: 'bigcushion', name: '大きなクッション', kind: 'goods', art: ['cushion', '#f2c94c'], desc: 'からだごと沈みこむ大きさ' },
-    { id: 'bluecloak', name: '藍の外套', kind: 'goods', art: ['cloak', '#3f5fa8'], desc: '雨も風も通さない旅の外套' },
-    { id: 'mistcanopy', name: '霧の天蓋', kind: 'goods', art: ['canopy', '#cfe3ec'], desc: '寝台にかけると、夢まで涼しい' },
-    { id: 'cloudfuton', name: '雲の布団', kind: 'goods', art: ['futon', '#ffffff'], desc: '王さまも欲しがるという布団' },
-    { id: 'starmantle', name: '星のマント', kind: 'goods', art: ['cloak', '#f5c542'], desc: 'ふわふわの国でいちばんの品' },
+// ---------- 敵の強さ ----------
+// d は難しさの段（ゲート g の f 階は g*5+f-1、深層 n 階は 55+n-1）
+const enemyHp = (d) => Math.round(100 * Math.pow(1.15, d));
+const enemyAtk = (d) => Math.round(15 * Math.pow(1.1, d));
+const stageYen = (d) => Math.round(25 * Math.pow(1.15, d));
+const stageExp = (d) => Math.round(20 * Math.pow(1.15, d));
+const FLOORS = 5;
+const WAVES = 3;
+const DEEP_START = 55;
+const BOSS_HP = 4;
+const BOSS_ATK = 1.5;
+const SPECIAL_MUL = 2.5;
+const gateD = (g, f) => g * FLOORS + f - 1;
+const deepD = (n) => DEEP_START + n - 1;
+
+// ---------- ゲート ----------
+// enemies: [名前, 形]。boss は 5 階の最後の敵。mats は ふつう・良品・レア・超レア
+const GATES = [
+    { id: 'g0', name: '駅前の地下道', rank: 'E', el: 'earth', desc: '帰り道の地下道に、ある日とつぜん開いたゲート。', enemies: [['泥スライム', 'blob'], ['地下ネズミ', 'beast'], ['石くれ', 'golem']], boss: ['地下道の主', 'beast'],
+        mats: ['ぬめる粘液', '石くれの欠片', '地脈の結晶', '主の王冠'] },
+    { id: 'g1', name: '廃校の旧校舎', rank: 'E', el: 'dark', desc: '取り壊しを待っていた校舎。夜になると廊下が伸びる。', enemies: [['影法師', 'ghost'], ['黒い蛾', 'bug'], ['歩く人体模型', 'knight']], boss: ['旧校舎の怪', 'ghost'],
+        mats: ['影の糸', '黒い鱗粉', '夜光石', '校長室の鍵'] },
+    { id: 'g2', name: '河川敷', rank: 'D', el: 'water', desc: '花火大会の会場だった河原。川の底がゲートになった。', enemies: [['水まりも', 'blob'], ['大ナマズ', 'serpent'], ['川鵜', 'bird']], boss: ['川の主', 'serpent'],
+        mats: ['川の藻', 'まりもの核', '清流の真珠', '主のひげ'] },
+    { id: 'g3', name: '高架下', rank: 'D', el: 'wind', desc: '高速道路の下。吹き抜ける風が刃になっている。', enemies: [['風切り鴉', 'bird'], ['疾風犬', 'beast'], ['つむじ', 'ghost']], boss: ['鴉の王', 'bird'],
+        mats: ['風切り羽', 'つむじ砂', '疾風の羽根石', '鴉王の冠羽'] },
+    { id: 'g4', name: '湾岸の工業地帯', rank: 'C', el: 'fire', desc: '止まったはずの溶鉱炉が、ひとりでに燃えている。', enemies: [['溶鉄スライム', 'blob'], ['火蜥蜴', 'serpent'], ['鉄くず人形', 'golem']], boss: ['鉄巨人', 'golem'],
+        mats: ['鉄くず', '火蜥蜴の鱗', '溶鉄の結晶', '巨人の炉心'] },
+    { id: 'g5', name: '閉鎖された大学病院', rank: 'C', el: 'light', desc: '白い光で満たされた病棟。まぶしすぎて影ができない。', enemies: [['光る目', 'eye'], ['白い蛾', 'bug'], ['白衣の像', 'knight']], boss: ['光輪の像', 'knight'],
+        mats: ['白い羽', '光の涙', '聖光の結晶', '像の翼'] },
+    { id: 'g6', name: '霧の埠頭', rank: 'B', el: 'water', desc: '貨物船ごと霧に飲まれた港。海の底へ道が続く。', enemies: [['大蟹', 'bug'], ['海蛇', 'serpent'], ['霧の亡霊', 'ghost']], boss: ['霧の大海蛇', 'serpent'],
+        mats: ['潮の結晶', '大蟹の甲羅', '深海の真珠', '海神の鱗'] },
+    { id: 'g7', name: '地下鉄の廃線', rank: 'B', el: 'earth', desc: '地図から消えた路線。線路は地の底まで伸びている。', enemies: [['岩蟲', 'bug'], ['坑道の巨人', 'golem'], ['土竜', 'beast']], boss: ['坑道の大百足', 'bug'],
+        mats: ['岩蟲の殻', '坑道の鉱石', '地底の金剛石', '大百足の牙'] },
+    { id: 'g8', name: '旧市街の大穴', rank: 'A', el: 'fire', desc: '街の真ん中にあいた大穴。底から熱い風が吹く。', enemies: [['炎獣', 'beast'], ['火竜の子', 'dragon'], ['溶岩巨人', 'golem']], boss: ['火竜', 'dragon'],
+        mats: ['灼熱の灰', '炎獣のたてがみ', '竜血の結晶', '火竜の逆鱗'] },
+    { id: 'g9', name: '東京湾の塔', rank: 'S', el: 'wind', desc: '一夜で海から生えた塔。雲の上まで続いている。', enemies: [['雷鳥', 'bird'], ['塔の番人', 'knight'], ['天の目', 'eye']], boss: ['塔の守護者', 'bird'],
+        mats: ['雷雲の綿', '天の鉄', '天空石', '守護者の翼'] },
+    { id: 'g10', name: '深淵', rank: 'SS', el: 'dark', desc: 'すべてのゲートの根。ここを越えた者はいない。', enemies: [['虚ろ', 'ghost'], ['深淵の獣', 'beast'], ['百の目', 'eye']], boss: ['深淵の主', 'dragon'],
+        mats: ['深淵の泥', '虚ろの骨', '深淵の結晶', '主の瞳'] },
 ];
-const ITEM_BY_ID = Object.fromEntries(ITEMS.map((i) => [i.id, i]));
-const KIND_ORDER = ['raw', 'thread', 'cloth', 'goods'];
-const KIND_NAME = { raw: '素材', thread: '糸', cloth: '布', goods: '品物' };
+GATES.forEach((g, i) => { g.index = i; });
+const MAT_SUFFIX = ['c', 'u', 'r', 'b'];
+const matId = (g, k) => `${GATES[g].id}${MAT_SUFFIX[k]}`;
 
-// 作業: time は秒、xp は 1 回の経験、in / out は使う物と出来る物
-const ACTIONS = [
-    // 採集
-    { id: 'g_cotton', skill: 'gather', area: 'field', level: 1, time: 3, xp: 5, in: {}, out: { cotton: 1 } },
-    { id: 'g_berry', skill: 'gather', area: 'field', level: 3, time: 3.5, xp: 7, in: {}, out: { berry: 1 } },
-    { id: 'g_fluff', skill: 'gather', area: 'hill', level: 8, time: 4, xp: 12, in: {}, out: { fluff: 1 } },
-    { id: 'g_yellowflower', skill: 'gather', area: 'hill', level: 10, time: 4, xp: 14, in: {}, out: { yellowflower: 1 } },
-    { id: 'g_cattail', skill: 'gather', area: 'forest', level: 15, time: 4.5, xp: 20, in: {}, out: { cattail: 1 } },
-    { id: 'g_indigo', skill: 'gather', area: 'forest', level: 20, time: 5, xp: 27, in: {}, out: { indigo: 1 } },
-    { id: 'g_mistcotton', skill: 'gather', area: 'valley', level: 28, time: 5.5, xp: 38, in: {}, out: { mistcotton: 1 } },
-    { id: 'g_eveningprimrose', skill: 'gather', area: 'valley', level: 32, time: 6, xp: 45, in: {}, out: { eveningprimrose: 1 } },
-    { id: 'g_cloudpiece', skill: 'gather', area: 'peak', level: 40, time: 6.5, xp: 60, in: {}, out: { cloudpiece: 1 } },
-    { id: 'g_starcotton', skill: 'gather', area: 'starfield', level: 55, time: 7, xp: 85, in: {}, out: { starcotton: 1 } },
-    { id: 'g_stardew', skill: 'gather', area: 'starfield', level: 60, time: 8, xp: 100, in: {}, out: { stardew: 1 } },
-    // 紡ぎ
-    { id: 's_cottonthread', skill: 'spin', level: 1, time: 3, xp: 6, in: { cotton: 2 }, out: { cottonthread: 1 } },
-    { id: 's_fluffthread', skill: 'spin', level: 8, time: 3.5, xp: 14, in: { fluff: 2 }, out: { fluffthread: 1 } },
-    { id: 's_stuffing', skill: 'spin', level: 15, time: 4, xp: 22, in: { cattail: 3 }, out: { stuffing: 1 } },
-    { id: 's_mistthread', skill: 'spin', level: 28, time: 5, xp: 40, in: { mistcotton: 2 }, out: { mistthread: 1 } },
-    { id: 's_cloudthread', skill: 'spin', level: 40, time: 6, xp: 62, in: { cloudpiece: 2 }, out: { cloudthread: 1 } },
-    { id: 's_starthread', skill: 'spin', level: 55, time: 7, xp: 88, in: { starcotton: 2 }, out: { starthread: 1 } },
-    // 染め
-    { id: 'd_redthread', skill: 'dye', level: 1, time: 3.5, xp: 8, in: { cottonthread: 1, berry: 2 }, out: { redthread: 1 } },
-    { id: 'd_yellowthread', skill: 'dye', level: 10, time: 4, xp: 18, in: { fluffthread: 1, yellowflower: 2 }, out: { yellowthread: 1 } },
-    { id: 'd_bluethread', skill: 'dye', level: 20, time: 4.5, xp: 30, in: { cottonthread: 1, indigo: 2 }, out: { bluethread: 1 } },
-    { id: 'd_purplethread', skill: 'dye', level: 32, time: 5.5, xp: 50, in: { mistthread: 1, eveningprimrose: 2 }, out: { purplethread: 1 } },
-    { id: 'd_goldthread', skill: 'dye', level: 60, time: 7, xp: 110, in: { starthread: 1, stardew: 1 }, out: { goldthread: 1 } },
-    // 織り
-    { id: 'w_cottoncloth', skill: 'weave', level: 1, time: 5, xp: 12, in: { cottonthread: 3 }, out: { cottoncloth: 1 } },
-    { id: 'w_redcloth', skill: 'weave', level: 6, time: 5, xp: 18, in: { redthread: 3 }, out: { redcloth: 1 } },
-    { id: 'w_fluffcloth', skill: 'weave', level: 12, time: 5.5, xp: 28, in: { fluffthread: 3 }, out: { fluffcloth: 1 } },
-    { id: 'w_yellowcloth', skill: 'weave', level: 18, time: 6, xp: 38, in: { yellowthread: 3 }, out: { yellowcloth: 1 } },
-    { id: 'w_bluecloth', skill: 'weave', level: 24, time: 6, xp: 48, in: { bluethread: 3 }, out: { bluecloth: 1 } },
-    { id: 'w_mistcloth', skill: 'weave', level: 30, time: 6.5, xp: 62, in: { mistthread: 3 }, out: { mistcloth: 1 } },
-    { id: 'w_cloudcloth', skill: 'weave', level: 44, time: 7, xp: 90, in: { cloudthread: 3 }, out: { cloudcloth: 1 } },
-    { id: 'w_starcloth', skill: 'weave', level: 58, time: 8, xp: 125, in: { starthread: 3 }, out: { starcloth: 1 } },
-    // 編み物
-    { id: 'k_mitten', skill: 'knit', level: 1, time: 4, xp: 9, in: { cottonthread: 2 }, out: { mitten: 1 } },
-    { id: 'k_redscarf', skill: 'knit', level: 5, time: 5, xp: 16, in: { redthread: 3 }, out: { redscarf: 1 } },
-    { id: 'k_fluffhat', skill: 'knit', level: 12, time: 5.5, xp: 28, in: { fluffthread: 3 }, out: { fluffhat: 1 } },
-    { id: 'k_yellowsweater', skill: 'knit', level: 18, time: 7, xp: 48, in: { yellowthread: 5 }, out: { yellowsweater: 1 } },
-    { id: 'k_bluesocks', skill: 'knit', level: 24, time: 5, xp: 40, in: { bluethread: 2 }, out: { bluesocks: 1 } },
-    { id: 'k_mistshawl', skill: 'knit', level: 34, time: 7, xp: 80, in: { purplethread: 3 }, out: { mistshawl: 1 } },
-    { id: 'k_cloudsweater', skill: 'knit', level: 46, time: 8, xp: 120, in: { cloudthread: 5 }, out: { cloudsweater: 1 } },
-    { id: 'k_starscarf', skill: 'knit', level: 62, time: 9, xp: 170, in: { goldthread: 3 }, out: { starscarf: 1 } },
-    // 仕立て
-    { id: 'm_pouch', skill: 'sew', level: 1, time: 4, xp: 10, in: { cottoncloth: 1 }, out: { pouch: 1 } },
-    { id: 'm_pillow', skill: 'sew', level: 8, time: 5, xp: 22, in: { cottoncloth: 2, cotton: 4 }, out: { pillow: 1 } },
-    { id: 'm_redcushion', skill: 'sew', level: 12, time: 5.5, xp: 30, in: { redcloth: 2, cotton: 4 }, out: { redcushion: 1 } },
-    { id: 'm_blanket', skill: 'sew', level: 16, time: 7, xp: 52, in: { fluffcloth: 4 }, out: { blanket: 1 } },
-    { id: 'm_bigcushion', skill: 'sew', level: 20, time: 7, xp: 60, in: { yellowcloth: 2, stuffing: 3 }, out: { bigcushion: 1 } },
-    { id: 'm_bluecloak', skill: 'sew', level: 26, time: 8, xp: 80, in: { bluecloth: 3, cottonthread: 2 }, out: { bluecloak: 1 } },
-    { id: 'm_mistcanopy', skill: 'sew', level: 36, time: 9, xp: 115, in: { mistcloth: 4 }, out: { mistcanopy: 1 } },
-    { id: 'm_cloudfuton', skill: 'sew', level: 48, time: 10, xp: 165, in: { cloudcloth: 3, stuffing: 4 }, out: { cloudfuton: 1 } },
-    { id: 'm_starmantle', skill: 'sew', level: 64, time: 12, xp: 240, in: { starcloth: 3, goldthread: 2 }, out: { starmantle: 1 } },
-];
-const ACTION_BY_ID = Object.fromEntries(ACTIONS.map((a) => [a.id, a]));
-// その品を作る作業
-const MAKER_OF = {};
-ACTIONS.forEach((a) => Object.keys(a.out).forEach((id) => { MAKER_OF[id] = a; }));
+// ---------- 落とす確率 ----------
+const DROP = {
+    common: 0.55,    // 敵 1 体ごと: ふつうの素材
+    uncommon: 0.15,  // 敵 1 体ごと: 良品の素材
+    stone: 0.5,      // 敵 1 体ごと: 魔石
+    rare: 0.04,      // クエストごと: レアの素材
+    bossRare: 0.015, // 5 階を越えたとき: 超レアの素材
+    weapon: 0.03,    // クエストごと: 道中の武器
+    bossWeapon: 0.08,// 5 階を越えたとき: 主の武器
+    whet: 0.012,     // クエストごと: 砥石
+    awk: 0.012,      // クエストごと: 覚醒の欠片
+    deep: 0.12,      // 深層のクエストごと: 深層の結晶
+};
 
-// 作る物の売値: 材料の値段と手間から決める（材料の並び順に作業を並べてあるので、上から順に決まる）
-ACTIONS.forEach((a) => {
-    const outId = Object.keys(a.out)[0];
-    const item = ITEM_BY_ID[outId];
-    if (item.value) return;
-    const inVal = Object.entries(a.in).reduce((s, [id, n]) => s + ITEM_BY_ID[id].value * n, 0);
-    item.value = Math.ceil((inVal + a.xp * 0.4) * 1.1 / a.out[outId]);
+// ---------- レイド ----------
+const RAIDS = {
+    fire: { name: '紅蓮の巨獣', shape: 'beast' },
+    water: { name: '深海の大蛇', shape: 'serpent' },
+    earth: { name: '山喰い', shape: 'golem' },
+    wind: { name: '嵐の怪鳥', shape: 'bird' },
+    light: { name: '光輪の守護者', shape: 'knight' },
+    dark: { name: '夜を纏う竜', shape: 'dragon' },
+};
+const RAID_CHANCE = 0.05;     // クエストを終えたときに現れる確率
+const RAID_TIME = 60 * 60;    // 戦える時間（秒）
+const RAID_MAX = 3;           // 同時に出ている数の上限
+const RAID_HP_MUL = 20;
+const RAID_ATK_MUL = 1.3;
+const RAID_CORE = 0.12;       // 核が出る確率
+const RAID_WEAPON = 0.04;     // 武器が出る確率
+
+// ---------- 素材 ----------
+const ITEMS = [];
+const MAT_SHAPES = ['ore', 'shard', 'crystal', 'relic'];
+GATES.forEach((g, gi) => g.mats.forEach((name, k) => ITEMS.push({
+    id: matId(gi, k), name, rarity: k + 1, shape: MAT_SHAPES[k], color: EL_BY_ID[g.el].color, gate: gi,
+    sell: Math.round([3, 12, 100, 600][k] * Math.pow(1.45, gi)), desc: `${g.name}で手に入る。`,
+})));
+ELEMENTS.forEach((e) => {
+    ITEMS.push({ id: 'frag_' + e.id, name: `${e.name}の核片`, rarity: 2, shape: 'shard', color: e.color, sell: 60, desc: `レイドの${RAIDS[e.id].name}を倒すと手に入る。` });
+    ITEMS.push({ id: 'core_' + e.id, name: `${e.name}の核`, rarity: 4, shape: 'orb', color: e.color, sell: 3000, desc: `レイドの${RAIDS[e.id].name}がまれに落とす。` });
 });
+ITEMS.push(
+    { id: 'ms1', name: '魔石・小', rarity: 1, shape: 'gem', color: '#5fb0c4', sell: 5, exp: 50, desc: '武器を強くするのに使う。浅い所で手に入る。' },
+    { id: 'ms2', name: '魔石・中', rarity: 2, shape: 'gem', color: '#4f86d0', sell: 40, exp: 500, desc: '武器を強くするのに使う。' },
+    { id: 'ms3', name: '魔石・大', rarity: 3, shape: 'gem', color: '#7b5bd0', sell: 300, exp: 4000, desc: '武器を強くするのに使う。深い所で手に入る。' },
+    { id: 'ms4', name: '魔石・特大', rarity: 4, shape: 'gem', color: '#d04f8f', sell: 2500, exp: 30000, desc: '武器を強くするのに使う。深層で手に入る。' },
+    { id: 'whet', name: '鍛錬の砥石', rarity: 3, shape: 'stone', color: '#8f9aa6', sell: 200, desc: '武器のスキルのレベルを上げる。' },
+    { id: 'awk', name: '覚醒の欠片', rarity: 3, shape: 'shard', color: '#d86fc6', sell: 200, desc: '能力のレベルを上げる。' },
+    { id: 'deep', name: '深層の結晶', rarity: 4, shape: 'crystal', color: '#4a4fb0', sell: 500, desc: '深層で手に入る。修練の点に換えられる。' },
+);
+const ITEM_BY_ID = Object.fromEntries(ITEMS.map((i) => [i.id, i]));
+const MS_IDS = ['ms1', 'ms2', 'ms3', 'ms4'];
+// 難しさの段で落ちる魔石
+const stoneFor = (d) => (d >= DEEP_START ? 'ms4' : d >= 35 ? 'ms3' : d >= 15 ? 'ms2' : 'ms1');
 
-// 道具: 段階ごとに作業が速くなり、2つ出来ることがある
-const TOOLS = [
-    { skill: 'gather', name: '摘み籠', icon: 'basket' },
-    { skill: 'spin', name: '糸車', icon: 'wheel' },
-    { skill: 'dye', name: '染め釜', icon: 'pot' },
-    { skill: 'weave', name: '機織り機', icon: 'loom' },
-    { skill: 'knit', name: '編み棒', icon: 'needles' },
-    { skill: 'sew', name: '裁ちばさみ', icon: 'scissors' },
+// ---------- 武器 ----------
+// 種類ごとに、付くスキルと奥義の名前が決まっている
+const W_TYPES = {
+    blunt: { name: '鈍器', skill: 'hp', ougi: '打ち砕き' },
+    sword: { name: '剣', skill: 'atk', ougi: '一閃' },
+    katana: { name: '刀', skill: 'crit', ougi: '居合' },
+    spear: { name: '槍', skill: 'ta', ougi: '貫き' },
+    axe: { name: '斧', skill: 'atk', ougi: '大振り' },
+    staff: { name: '杖', skill: 'ougi', ougi: '魔弾' },
+    gun: { name: '銃', skill: 'da', ougi: '連射' },
+    bow: { name: '弓', skill: 'da', ougi: '流星' },
+    fist: { name: '拳', skill: 'ta', ougi: '連打' },
+    dagger: { name: '短剣', skill: 'crit', ougi: '急所突き' },
+    scythe: { name: '鎌', skill: 'ougi', ougi: '刈り取り' },
+};
+// SLv 1 あたりの量（％。珍しさで倍）
+const SKILL_KINDS = {
+    atk: { name: '攻刃', per: 1, label: '攻撃' },
+    hp: { name: '守護', per: 1.2, label: '体力' },
+    da: { name: '二手', per: 0.4, label: '二回攻撃' },
+    ta: { name: '三手', per: 0.25, label: '三回攻撃' },
+    crit: { name: '会心', per: 0.6, label: '会心' },
+    ougi: { name: '奥義', per: 3, label: '奥義ダメージ' },
+};
+const SLV_MAX = 10;
+const STAR_MAX = 4;
+const STAR_MAX_LV = [20, 40, 60, 80, 100];
+const W_LV_GROWTH = 0.05;
+
+// [id, 名前, 種類, 属性, 珍しさ, 強さの段, 手に入れ方]
+// 手に入れ方: 'drop:g' ゲート g の道中、'boss:g' ゲート g の 5 階、'craft:g' 鍛冶、'raid' レイド、'final' 鍛冶（核）
+const WEAPON_ROWS = [
+    ['pipe', '鉄パイプ', 'blunt', 'earth', 'N', 0, 'drop:0'],
+    ['sign', '道路標識', 'axe', 'earth', 'R', 0.6, 'boss:0'],
+    ['leyhammer', '地脈の大槌', 'blunt', 'earth', 'SR', 1.4, 'craft:0'],
+    ['cutter', '錆びたカッター', 'dagger', 'dark', 'N', 1, 'drop:1'],
+    ['shinai', '黒い竹刀', 'katana', 'dark', 'R', 1.6, 'boss:1'],
+    ['shadowblade', '影縫いの刀', 'katana', 'dark', 'SR', 2.4, 'craft:1'],
+    ['pole', '物干し竿', 'spear', 'water', 'N', 2, 'drop:2'],
+    ['rod', '釣り竿の杖', 'staff', 'water', 'R', 2.6, 'boss:2'],
+    ['streamspear', '清流の槍', 'spear', 'water', 'SR', 3.4, 'craft:2'],
+    ['sling', 'スリングショット', 'bow', 'wind', 'N', 3, 'drop:3'],
+    ['windknife', '風切りナイフ', 'dagger', 'wind', 'R', 3.6, 'boss:3'],
+    ['galebow', '疾風の弓', 'bow', 'wind', 'SR', 4.4, 'craft:3'],
+    ['girder', '鉄骨', 'axe', 'fire', 'N', 4, 'drop:4'],
+    ['knuckle', '火打ちの拳鍔', 'fist', 'fire', 'R', 4.6, 'boss:4'],
+    ['moltensword', '溶鉄の大剣', 'sword', 'fire', 'SR', 5.4, 'craft:4'],
+    ['baton', '光る警棒', 'blunt', 'light', 'N', 5, 'drop:5'],
+    ['lightgun', '聖光の銃', 'gun', 'light', 'R', 5.6, 'boss:5'],
+    ['angelsword', '像の剣', 'sword', 'light', 'SR', 6.4, 'craft:5'],
+    ['anchor', '錨', 'axe', 'water', 'N', 6, 'drop:6'],
+    ['harpoon', '銛', 'spear', 'water', 'R', 6.6, 'boss:6'],
+    ['trident', '海神の三叉槍', 'spear', 'water', 'SR', 7.4, 'craft:6'],
+    ['pickaxe', 'つるはし', 'axe', 'earth', 'N', 7, 'drop:7'],
+    ['diamondfist', '金剛の拳', 'fist', 'earth', 'R', 7.6, 'boss:7'],
+    ['deepsword', '地底の大剣', 'sword', 'earth', 'SR', 8.4, 'craft:7'],
+    ['claw', '炎獣の爪', 'fist', 'fire', 'N', 8, 'drop:8'],
+    ['dragonbow', '竜骨の弓', 'bow', 'fire', 'R', 8.6, 'boss:8'],
+    ['bloodkatana', '竜血の刀', 'katana', 'fire', 'SR', 9.4, 'craft:8'],
+    ['stormstaff', '雷雲の杖', 'staff', 'wind', 'N', 9, 'drop:9'],
+    ['skygun', '天の鉄の銃', 'gun', 'wind', 'R', 9.6, 'boss:9'],
+    ['skysword', '天空の剣', 'sword', 'wind', 'SR', 10.4, 'craft:9'],
+    ['voiddagger', '虚ろの短剣', 'dagger', 'dark', 'N', 10, 'drop:10'],
+    ['abyssstaff', '深淵の杖', 'staff', 'dark', 'R', 10.6, 'boss:10'],
+    ['abyssscythe', '深淵の大鎌', 'scythe', 'dark', 'SR', 11.4, 'craft:10'],
+    ['r_fire', '紅蓮の大剣', 'sword', 'fire', 'SSR', 7, 'raid'],
+    ['r_water', '深海の槍', 'spear', 'water', 'SSR', 7, 'raid'],
+    ['r_earth', '山喰いの斧', 'axe', 'earth', 'SSR', 7, 'raid'],
+    ['r_wind', '嵐の弓', 'bow', 'wind', 'SSR', 7, 'raid'],
+    ['r_light', '光輪の剣', 'sword', 'light', 'SSR', 7, 'raid'],
+    ['r_dark', '夜竜の刀', 'katana', 'dark', 'SSR', 7, 'raid'],
+    ['f_fire', '炎帝の剣', 'sword', 'fire', 'SSR', 12, 'final'],
+    ['f_water', '水神の杖', 'staff', 'water', 'SSR', 12, 'final'],
+    ['f_earth', '地母神の斧', 'axe', 'earth', 'SSR', 12, 'final'],
+    ['f_wind', '風神の弓', 'bow', 'wind', 'SSR', 12, 'final'],
+    ['f_light', '天帝の剣', 'sword', 'light', 'SSR', 12, 'final'],
+    ['f_dark', '冥王の鎌', 'scythe', 'dark', 'SSR', 12, 'final'],
 ];
-const TOOL_MAX = 10;
-const TOOL_SPEED = 0.08;   // 1 段ごとの速さ
-const TOOL_DOUBLE = 0.03;  // 1 段ごとの、2 つ出来る確率
-const toolCost = (lv) => Math.round(40 * Math.pow(2.4, lv));            // lv 段から lv+1 段へ
-const toolNeedLevel = (lv) => lv * 9 + 1;                               // lv+1 段に要るスキルのレベル
+const WEAPONS = WEAPON_ROWS.map(([id, name, type, el, rar, tier, src]) => {
+    const R = W_RARITY[rar];
+    const main = W_TYPES[type].skill;
+    const skills = [{ kind: main, per: SKILL_KINDS[main].per * R.skill }];
+    if (rar === 'SSR') {
+        const extra = main === 'atk' ? 'da' : 'atk';
+        skills.push({ kind: extra, per: SKILL_KINDS[extra].per * R.skill });
+    }
+    const [how, g] = src.split(':');
+    return {
+        id, name, type, el, rar, tier, how, gate: g === undefined ? null : Number(g), skills,
+        atk: Math.round(18 * Math.pow(1.33, tier) * R.mul),
+        hp: Math.round(12 * Math.pow(1.3, tier) * R.mul),
+    };
+});
+const WEAPON_BY_ID = Object.fromEntries(WEAPONS.map((w) => [w.id, w]));
+const STARTER_WEAPON = 'pipe';
 
-// 村での評判
-const REP_RANKS = [
-    { rep: 0, name: '見習い' },
-    { rep: 10, name: '新米職人' },
-    { rep: 30, name: '村の職人' },
-    { rep: 70, name: '頼れる職人' },
-    { rep: 150, name: '評判の職人' },
-    { rep: 300, name: '名の知れた職人' },
-    { rep: 600, name: '国じゅうに知られた職人' },
-    { rep: 1200, name: 'ふわふわの国いちばんの職人' },
+// 武器の経験（L から L+1 へ）
+const weaponExpNeed = (w, L) => Math.round(4 * Math.pow(L, 1.5) * W_RARITY[w.rar].exp);
+
+// 上限解放の材料（star から star+1 へ）
+function uncapCost(w, star) {
+    const yen = Math.round(300 * Math.pow(1.5, w.tier) * (star + 1));
+    if (w.gate !== null) {
+        const g = w.gate;
+        const need = [
+            { [matId(g, 0)]: 5, [matId(g, 1)]: 2 },
+            { [matId(g, 0)]: 15, [matId(g, 1)]: 8, [matId(g, 2)]: 1 },
+            { [matId(g, 1)]: 20, [matId(g, 2)]: 4, [matId(g, 3)]: 1 },
+            { [matId(g, 2)]: 10, [matId(g, 3)]: 3, ['frag_' + w.el]: 10 },
+        ][star];
+        return { need, yen };
+    }
+    const f = 'frag_' + w.el, c = 'core_' + w.el;
+    const need = [{ [f]: 10 }, { [f]: 25, [c]: 1 }, { [f]: 50, [c]: 3 }, { [f]: 80, [c]: 6, deep: 10 }][star];
+    return { need, yen: yen * 3 };
+}
+
+// 鍛冶で作る武器の材料
+function craftCost(w) {
+    if (w.how === 'craft') {
+        const g = w.gate;
+        return { need: { [matId(g, 0)]: 20, [matId(g, 1)]: 10, [matId(g, 2)]: 3, [matId(g, 3)]: 1 }, yen: Math.round(500 * Math.pow(1.5, g)) };
+    }
+    if (w.how === 'final') return { need: { ['core_' + w.el]: 10, ['frag_' + w.el]: 150, deep: 30, g10b: 3 }, yen: 3000000 };
+    return null;
+}
+const CRAFTABLE = WEAPONS.filter((w) => w.how === 'craft' || w.how === 'final');
+
+// ---------- 主人公 ----------
+const baseAtk = (rank) => 40 + 4 * (rank - 1);
+const baseHp = (rank) => 300 + 25 * (rank - 1);
+const BASE_DA = 0.07;
+const BASE_TA = 0.03;
+const BASE_CRIT = 0.05;
+const CRIT_MUL = 1.5;
+const OUGI_MUL = 4.5;
+const CHARGE_GAIN = [10, 22, 37]; // 一回・二回・三回攻撃で溜まる奥義ゲージ
+const RANK_MAX = 300;
+const rankExpNeed = (r) => Math.round(20 * Math.pow(r, 1.8));
+const gridSlots = (rank) => Math.min(10, 3 + Math.floor(rank / 6));
+const abilSlots = (rank) => (rank >= 30 ? 4 : rank >= 10 ? 3 : 2);
+const POTIONS = 2;
+const POTION_HEAL = 0.4;
+const GRID_SETS = 3;
+
+// ---------- 能力 ----------
+// lv は 1〜5。v(lv) が効き目の数
+const ABIL_MAX = 5;
+const ABILITIES = [
+    { id: 'slash', name: '斬撃', rank: 1, cd: 4, kind: 'dmg', v: (l) => 3 + 0.5 * (l - 1), desc: (v) => `攻撃の ${v} 倍のダメージ` },
+    { id: 'focus', name: '集中', rank: 3, cd: 6, kind: 'buff', key: 'atk', turns: 3, v: (l) => 0.3 + 0.05 * (l - 1), desc: (v) => `3 ターンのあいだ攻撃 +${Math.round(v * 100)}%` },
+    { id: 'aid', name: '応急手当', rank: 5, cd: 5, kind: 'heal', v: (l) => 0.25 + 0.05 * (l - 1), desc: (v) => `体力を ${Math.round(v * 100)}% 回復` },
+    { id: 'dodge', name: '見切り', rank: 8, cd: 6, kind: 'buff', key: 'cut', turns: 2, v: (l) => 0.5 + 0.05 * (l - 1), desc: (v) => `2 ターンのあいだ受けるダメージ -${Math.round(v * 100)}%` },
+    { id: 'combo', name: '連撃', rank: 12, cd: 6, kind: 'buff', key: 'combo', turns: 1, v: (l) => 1 + 0.1 * (l - 1), desc: (v) => `次の攻撃は必ず三回攻撃。ダメージ ${Math.round(v * 100)}%` },
+    { id: 'weak', name: '弱点看破', rank: 15, cd: 6, kind: 'debuff', key: 'vuln', turns: 3, v: (l) => 0.2 + 0.04 * (l - 1), desc: (v) => `3 ターンのあいだ敵の受けるダメージ +${Math.round(v * 100)}%` },
+    { id: 'spirit', name: '気合', rank: 20, cd: 6, kind: 'charge', v: (l) => 40 + 10 * (l - 1), desc: (v) => `奥義ゲージ +${v}%` },
+    { id: 'glare', name: '威圧', rank: 25, cd: 7, kind: 'debuff', key: 'weaken', turns: 3, v: (l) => 0.2 + 0.04 * (l - 1), desc: (v) => `3 ターンのあいだ敵の攻撃 -${Math.round(v * 100)}%` },
+    { id: 'drain', name: '吸命', rank: 30, cd: 6, kind: 'drain', v: (l) => 2 + 0.3 * (l - 1), desc: (v) => `攻撃の ${v.toFixed(1)} 倍のダメージ。与えた分の 3 割を回復` },
+    { id: 'guard', name: '絶対防御', rank: 40, cd: 8, kind: 'buff', key: 'guard', turns: 1, cdLv: true, v: () => 1, desc: () => '次の敵の攻撃を受けない' },
+    { id: 'stall', name: '足止め', rank: 50, cd: 7, kind: 'stall', cdLv: true, v: () => 1, desc: () => '敵の大技までのターンを 1 つ戻す' },
+    { id: 'finisher', name: '必殺', rank: 60, cd: 9, kind: 'dmg', v: (l) => 8 + 1.5 * (l - 1), desc: (v) => `攻撃の ${v} 倍のダメージ` },
+    { id: 'awaken', name: '覚醒', rank: 80, cd: 12, kind: 'buff', key: 'awaken', turns: 4, v: (l) => 0.5 + 0.1 * (l - 1), desc: (v) => `4 ターンのあいだ攻撃 +${Math.round(v * 100)}%、二回・三回攻撃が出やすくなる` },
 ];
-const REP_BONUS = 0.05; // 段ごとの依頼の報酬の上乗せ
+const ABIL_BY_ID = Object.fromEntries(ABILITIES.map((a) => [a.id, a]));
+// cdLv の能力は、レベルで待ちのターンが短くなる
+const abilCd = (a, lv) => (a.cdLv ? Math.max(3, a.cd - (lv - 1)) : a.cd);
+const abilLvCost = (lv) => ({ awk: lv * 3, yen: 1000 * lv * lv });
 
-// 依頼を出す人
-const GIVERS = [
-    '村長のオルガ', 'パン屋のミナ', '宿屋のトマ', '鍛冶屋のガルド', '旅の商人ロイ', '修道士のエド',
-    '子どものリリ', '仕立て屋のセレン', '粉ひきのハンス', '薬師のノーラ', '吟遊詩人のピエト', '灯台守のベルタ',
+// ---------- 修練 ----------
+const MASTERY = [
+    { id: 'atk', name: '攻撃', max: 25, per: 0.02, desc: (v) => `攻撃 +${Math.round(v * 100)}%` },
+    { id: 'hp', name: '体力', max: 25, per: 0.03, desc: (v) => `体力 +${Math.round(v * 100)}%` },
+    { id: 'da', name: '二回攻撃', max: 15, per: 0.01, desc: (v) => `二回攻撃 +${Math.round(v * 100)}%` },
+    { id: 'ta', name: '三回攻撃', max: 15, per: 0.005, desc: (v) => `三回攻撃 +${(v * 100).toFixed(1)}%` },
+    { id: 'crit', name: '会心', max: 15, per: 0.01, desc: (v) => `会心 +${Math.round(v * 100)}%` },
+    { id: 'ougi', name: '奥義', max: 15, per: 0.05, desc: (v) => `奥義ダメージ +${Math.round(v * 100)}%` },
+    { id: 'def', name: '防御', max: 15, per: 0.01, desc: (v) => `受けるダメージ -${Math.round(v * 100)}%` },
+    { id: 'charge', name: '奥義ゲージ', max: 10, per: 0.03, desc: (v) => `ゲージの溜まり +${Math.round(v * 100)}%` },
+    { id: 'potion', name: '回復薬', max: 2, per: 1, desc: (v) => `回復薬 +${v}` },
 ];
+const MASTERY_BY_ID = Object.fromEntries(MASTERY.map((m) => [m.id, m]));
+const masteryCost = (lv) => 1 + Math.floor(lv / 5);
+const DEEP_PER_POINT = 20;
 
-// 村の頼みごと（順に進む）
-// goal: deliver（品を届ける）/ level（スキルのレベル）/ orders（掲示板の依頼をこなした数）
-const STORY = [
-    { title: '最初の仕事', text: 'わたゆき村へようこそ。まずは村の外のわた野原で、綿花を摘んできておくれ。', goal: { type: 'deliver', item: 'cotton', qty: 10 }, reward: 20, giver: '村長のオルガ' },
-    { title: '糸をよる', text: '綿花は糸にしてこそ役に立つ。糸車で綿糸を紡いでみて。', goal: { type: 'deliver', item: 'cottonthread', qty: 5 }, reward: 30, giver: '仕立て屋のセレン' },
-    { title: '冷たい朝に', text: '井戸の水が冷たくてねえ。手袋を編んでもらえないかい。', goal: { type: 'deliver', item: 'mitten', qty: 2 }, reward: 50, giver: 'パン屋のミナ' },
-    { title: '野原に慣れる', text: '採集の腕を上げておくと、もっと遠くへ行けるようになる。', goal: { type: 'level', skill: 'gather', level: 5 }, reward: 60, giver: '村長のオルガ' },
-    { title: 'はじめての布', text: '機を貸してあげる。綿布を織って見せてちょうだい。', goal: { type: 'deliver', item: 'cottoncloth', qty: 3 }, reward: 80, giver: '仕立て屋のセレン' },
-    { title: '掲示板', text: '広場の掲示板には、村のみんなの頼みが貼られる。3つこなしてごらん。', goal: { type: 'orders', n: 3 }, reward: 100, giver: '村長のオルガ' },
-    { title: '小さな袋', text: '旅の荷物をまとめる巾着が欲しいんだ。', goal: { type: 'deliver', item: 'pouch', qty: 3 }, reward: 120, giver: '旅の商人ロイ' },
-    { title: '丘のむこう', text: 'たんぽぽの丘には綿毛がいっぱい。採集の腕を上げて行ってみよう。', goal: { type: 'level', skill: 'gather', level: 8 }, reward: 150, giver: '子どものリリ' },
-    { title: '赤いマフラー', text: '野いちごで染めた糸で、マフラーを編んでほしいの。', goal: { type: 'deliver', item: 'redscarf', qty: 2 }, reward: 200, giver: '子どものリリ' },
-    { title: '耳まで暖かく', text: '灯台の上は風が強くてね。綿毛の帽子がほしい。', goal: { type: 'deliver', item: 'fluffhat', qty: 2 }, reward: 250, giver: '灯台守のベルタ' },
-    { title: '宿屋の寝床', text: 'お客さんがよく眠れるように、ふかふかの枕を頼むよ。', goal: { type: 'deliver', item: 'pillow', qty: 2 }, reward: 300, giver: '宿屋のトマ' },
-    { title: '頼られる人', text: 'あなたの評判は広まっている。掲示板の依頼を10こなしてごらん。', goal: { type: 'orders', n: 10 }, reward: 400, giver: '村長のオルガ' },
-    { title: '森の奥へ', text: '苔むす森のガマの穂は、ほぐすと綿になる。採集の腕を上げて行こう。', goal: { type: 'level', skill: 'gather', level: 15 }, reward: 500, giver: '薬師のノーラ' },
-    { title: '冬じたく', text: '修道院の冬は長い。ふわふわの毛布をひとつ頼みたい。', goal: { type: 'deliver', item: 'blanket', qty: 1 }, reward: 700, giver: '修道士のエド' },
-    { title: '旅の外套', text: '遠い国まで歌いに行く。雨に強い外套がほしいんだ。', goal: { type: 'deliver', item: 'bluecloak', qty: 1 }, reward: 1000, giver: '吟遊詩人のピエト' },
-    { title: '霧の谷', text: '谷に溜まる霧は、綿のようにすくえるらしい。', goal: { type: 'level', skill: 'gather', level: 28 }, reward: 1500, giver: '旅の商人ロイ' },
-    { title: '涼しい肩掛け', text: '鍛冶場は暑くてね。霧のショールを妻に贈りたい。', goal: { type: 'deliver', item: 'mistshawl', qty: 1 }, reward: 2500, giver: '鍛冶屋のガルド' },
-    { title: '雲に届く', text: '雲の峰まで行けたら、雲だって摘めるはずだ。', goal: { type: 'level', skill: 'gather', level: 40 }, reward: 4000, giver: '粉ひきのハンス' },
-    { title: '王さまの布団', text: '都から使いが来た。雲の布団を献上してほしいそうだ。', goal: { type: 'deliver', item: 'cloudfuton', qty: 1 }, reward: 8000, giver: '村長のオルガ' },
-    { title: '星降る原', text: '果ての野には、星が綿になって降り積もるという。', goal: { type: 'level', skill: 'gather', level: 55 }, reward: 12000, giver: '吟遊詩人のピエト' },
-    { title: 'いちばんの品', text: '星のマントを仕立てられたら、あなたはこの国いちばんの職人だ。', goal: { type: 'deliver', item: 'starmantle', qty: 1 }, reward: 30000, giver: '村長のオルガ' },
-];
+// ---------- 物語 ----------
+const PEOPLE = {
+    me: { name: 'あなた', hair: '#3b3633', coat: '#4a5568' },
+    hayase: { name: '早瀬', role: '迷宮対策室', hair: '#1f2633', coat: '#2b3a55' },
+    kuga: { name: '久我', role: '探索者', hair: '#8a4b2a', coat: '#6b3b2a' },
+    miyauchi: { name: '宮内', role: '買取屋', hair: '#9aa0a6', coat: '#5a6b4a' },
+    voice: { name: '声', unknown: true },
+};
+// 'start' 最初、'in{g}' ゲートに初めて入る、'out{g}' 5 階を越えた、'raid' 初めてのレイド
+const STORY = {
+    start: [
+        ['me', '帰り道、駅前の地下道に入ったとたん、足もとが崩れた。'],
+        ['voice', '――適合者を確認。能力を付与します。'],
+        ['me', '目の前には泥の塊。手もとには、なぜか鉄パイプ。'],
+    ],
+    in0: [
+        ['hayase', '迷宮対策室の早瀬です。生きていたんですね。'],
+        ['hayase', 'ゲートの中では、外の武器が効きません。中で拾った物と、あなたの能力だけが頼りです。'],
+        ['hayase', '奥の主を倒せば、ゲートは安定します。お願いできますか。'],
+    ],
+    out0: [
+        ['hayase', '本当に倒すなんて。あなたを探索者として登録します。'],
+        ['miyauchi', '素材は買い取るよ。命を張った分くらいは払うさ。'],
+        ['miyauchi', '拾った素材は鍛冶に回せば武器になる。上限を超えて鍛えることもできるよ。'],
+    ],
+    in1: [['kuga', '新人か。旧校舎は夜になると廊下が伸びる。迷ったら戻れ。'], ['kuga', '武器は属性をそろえろ。同じ属性の武器のスキルしか、体になじまない。']],
+    out1: [['kuga', 'あの怪を一人でか。お前、ランク以上に強いな。']],
+    in2: [['hayase', '河川敷のゲートは水の属性です。火の武器では不利になります。土の武器なら有利です。']],
+    out2: [['hayase', 'ゲートの中で、ときどき特に強い個体が出るそうです。レイドと呼んでいます。']],
+    in3: [['kuga', '高架下は風が刃になってる。火の武器なら押し切れるはずだ。']],
+    out3: [['miyauchi', 'レイドの核片を集めると、武器の最後の上限を外せるらしい。']],
+    in4: [['hayase', '工業地帯で行方不明者が出ています。急いでください。']],
+    out4: [['hayase', '全員、無事に保護しました。あなたのおかげです。'], ['kuga', '国もやっと本気になった。探索者の育成が始まるそうだ。']],
+    in5: [['voice', '――光は、すべてを見ている。']],
+    out5: [['hayase', '病院の地下から、ゲート同士をつなぐ道が見つかりました。']],
+    in6: [['kuga', '埠頭の霧の先に、沈んだはずの貨物船がある。気をつけろ。']],
+    out6: [['miyauchi', '海神の鱗なんて、初めて見たよ。']],
+    in7: [['hayase', '廃線の先は、地図にない深さまで続いています。']],
+    out7: [['kuga', 'もう俺じゃ追いつけない。先に行け。']],
+    in8: [['hayase', '旧市街の大穴は、ほかのゲートとは格が違います。死者も出ています。']],
+    out8: [['hayase', '火竜を……。各国から、あなたへの問い合わせが止まりません。']],
+    in9: [['voice', '――よくここまで来た。塔の上で待つ。']],
+    out9: [['hayase', '塔の頂上から、深淵の入り口が見えたそうです。']],
+    in10: [['hayase', 'ここが最後です。必ず、帰ってきてください。']],
+    out10: [
+        ['voice', '――認めよう。お前が、最も強い。'],
+        ['hayase', 'ゲートの発生が止まりました。……でも、深淵の底はまだ続いています。'],
+        ['me', 'もっと深く。もっと強く。'],
+    ],
+    raid: [['miyauchi', '大物が出たね。ひとりで削り切れなくても、傷は残る。何度でも挑みな。']],
+};
 
-// 依頼の間隔（秒）と、閉じている間に進む上限（秒）
-const ORDER_INTERVAL = 150;
-const OFFLINE_CAP = 12 * 3600;
-
-// ---------- 熟練: 同じ作業をくり返すと、その作業だけ速くなる ----------
-const MASTERY_STEPS = [10, 50, 150, 400, 1000, 2500, 6000, 15000, 40000, 100000];
-const MASTERY_SPEED = 0.04;   // 1 段ごとの速さ
-const MASTERY_DOUBLE = 0.01;  // 1 段ごとの、2 つ出来る確率
-
-// ---------- 村づくり: 品とコインを納めて建てると、ずっと効く ----------
-// bonus: speed（skill の作業が速い。skill が無ければ全部）/ slot（依頼の枠）/ sell（売値）/ xp（経験）/ offline（閉じている間に進む上限、秒）/ reward（依頼のコイン）
-const BUILDINGS = [
-    { id: 'well', name: '井戸の屋根', total: 10, need: { cotton: 40, cottoncloth: 4 }, coins: 150, bonus: { type: 'speed', skill: 'gather', v: 0.1 }, desc: '雨の日でも水くみが楽になる' },
-    { id: 'mill', name: '水車小屋', total: 20, need: { cottonthread: 25, pouch: 4 }, coins: 400, bonus: { type: 'speed', skill: 'spin', v: 0.1 }, desc: '川の力で糸車を回す' },
-    { id: 'board', name: '広場の大きな掲示板', total: 30, need: { mitten: 5, redthread: 15 }, coins: 800, bonus: { type: 'slot', v: 1 }, desc: 'もっとたくさんの頼みが貼れる' },
-    { id: 'dyehouse', name: '染め場', total: 45, need: { redcloth: 5, fluffthread: 20 }, coins: 1500, bonus: { type: 'speed', skill: 'dye', v: 0.1 }, desc: '大きな釜がいくつも並ぶ' },
-    { id: 'market', name: '市場', total: 60, need: { redscarf: 5, pillow: 5 }, coins: 2500, bonus: { type: 'sell', v: 0.1 }, desc: '旅の商人が高く買っていく' },
-    { id: 'weavehouse', name: '機織り小屋', total: 80, need: { fluffhat: 5, yellowthread: 20 }, coins: 4000, bonus: { type: 'speed', skill: 'weave', v: 0.1 }, desc: '機の音が一日じゅう響く' },
-    { id: 'school', name: '学び舎', total: 100, need: { blanket: 3, yellowcloth: 10 }, coins: 6000, bonus: { type: 'xp', v: 0.05 }, desc: '職人たちが技を教えあう' },
-    { id: 'knithall', name: '編み物の集会所', total: 120, need: { yellowsweater: 4, bluethread: 20 }, coins: 9000, bonus: { type: 'speed', skill: 'knit', v: 0.1 }, desc: '暖炉のまわりで編み棒が鳴る' },
-    { id: 'inn', name: '宿屋の離れ', total: 150, need: { bigcushion: 4, bluecloak: 2 }, coins: 15000, bonus: { type: 'offline', v: 6 * 3600 }, desc: '留守の間も弟子が手伝ってくれる' },
-    { id: 'atelier', name: '仕立て工房', total: 180, need: { mistshawl: 3, mistcloth: 10 }, coins: 25000, bonus: { type: 'speed', skill: 'sew', v: 0.1 }, desc: '大きな裁ち台と鏡のある工房' },
-    { id: 'tower', name: '見張りの塔', total: 220, need: { cloudsweater: 3, cloudthread: 20 }, coins: 40000, bonus: { type: 'reward', v: 0.1 }, desc: '遠くの町からも頼みが届く' },
-    { id: 'gazebo', name: '星見の東屋', total: 280, need: { starscarf: 2, starcloth: 5 }, coins: 80000, bonus: { type: 'speed', v: 0.05 }, desc: '夜空を眺めると手がよく動く' },
-];
-const BUILDING_BY_ID = Object.fromEntries(BUILDINGS.map((b) => [b.id, b]));
-
-// ---------- ふわふわ祭り: 何度でも開ける。開くたびに村じゅうの作業が少し速くなる ----------
-const FESTIVAL_SPEED = 0.01;     // 1 回ごとの速さ
-const FESTIVAL_ITEMS = 3;        // 1 回に集める品の種類
-
-// ---------- 日課: 毎日 3 つ。全部終えると続けた日数に応じたおまけ ----------
-const DAILY_COUNT = 3;
-const STREAK_MAX = 7;            // おまけが増えるのはこの日数まで
-
-// ---------- 目標: 届いたら報酬を受け取れる ----------
-// kind: total（合計のレベル）/ skill（スキルのレベル）/ orders / coins（稼いだ合計）/ actions / seen（図鑑）/ mastery（熟練 5 以上の作業の数）/ built / festival / streak
-const GOALS = (() => {
-    const g = [];
-    const add = (id, kind, n, title, reward, extra = {}) => g.push({ id, kind, n, title, reward, ...extra });
-    [30, 60, 100, 150, 200, 300, 400, 500, 594].forEach((n) => add(`total${n}`, 'total', n, `合計のレベル ${n}`, Math.round(3 * Math.pow(n, 1.5))));
-    SKILLS.forEach((s) => [10, 25, 50, 75, 99].forEach((n) => add(`${s.id}${n}`, 'skill', n, `${s.name} Lv ${n}`, Math.round(2 * Math.pow(n, 1.9)), { skill: s.id })));
-    [10, 50, 150, 400, 1000].forEach((n) => add(`orders${n}`, 'orders', n, `依頼を ${n} 件こなす`, n * 40));
-    [1e3, 1e4, 1e5, 1e6, 1e7].forEach((n) => add(`coins${n}`, 'coins', n, `${n.toLocaleString('ja-JP')} コイン稼ぐ`, Math.round(n * 0.1)));
-    [500, 5000, 30000, 100000].forEach((n) => add(`actions${n}`, 'actions', n, `${n.toLocaleString('ja-JP')} 回作業する`, Math.round(n * 0.6)));
-    [15, 30, ITEMS.length].forEach((n) => add(`seen${n}`, 'seen', n, n === ITEMS.length ? '図鑑をすべて埋める' : `図鑑を ${n} 種埋める`, n * 60));
-    [1, 5, 15, 30].forEach((n) => add(`mastery${n}`, 'mastery', n, `熟練 5 の作業を ${n} つ`, n * 400));
-    [1, 4, 8, BUILDINGS.length].forEach((n) => add(`built${n}`, 'built', n, n === BUILDINGS.length ? '村をすべて建てる' : `村に ${n} つ建てる`, n * 800));
-    [1, 5, 20, 50, 100].forEach((n) => add(`festival${n}`, 'festival', n, `祭りを ${n} 回開く`, n * 1000));
-    [3, 7, 30].forEach((n) => add(`streak${n}`, 'streak', n, `日課を ${n} 日続ける`, n * 300));
-    return g;
-})();
+// ---------- 目標 ----------
+const GOALS = [];
+[5, 10, 20, 30, 50, 75, 100, 150, 200, 300].forEach((n) => GOALS.push({ id: 'rank' + n, title: `ランク ${n}`, type: 'rank', n, reward: { yen: Math.round(200 * Math.pow(n, 1.6)), awk: Math.ceil(n / 10) } }));
+GATES.forEach((g, i) => GOALS.push({ id: 'gate' + i, title: `${g.name}を越える`, type: 'gate', n: i + 1, reward: { yen: Math.round(300 * Math.pow(1.6, i)), whet: 1 + Math.floor(i / 2) } }));
+[1, 5, 20, 50, 100, 300].forEach((n) => GOALS.push({ id: 'raid' + n, title: `レイドを ${n} 回倒す`, type: 'raid', n, reward: { yen: 500 * n, whet: Math.ceil(n / 5) } }));
+[10, 25, 50, 100].forEach((n) => GOALS.push({ id: 'deep' + n, title: `深層 ${n} 階`, type: 'deep', n, reward: { deep: n, awk: n / 5 } }));
+[1, 10, 50, 200, 500].forEach((n) => GOALS.push({ id: 'rare' + n, title: `レアを ${n} 回引く`, type: 'rare', n, reward: { yen: 300 * n, whet: Math.ceil(n / 10) } }));
+[5, 10, 20, 30, 45].forEach((n) => GOALS.push({ id: 'arms' + n, title: `武器を ${n} 種類集める`, type: 'arms', n, reward: { yen: 400 * n, ms2: n } }));
+[1, 5, 10].forEach((n) => GOALS.push({ id: 'uncap' + n, title: `上限まで解放した武器 ${n} 本`, type: 'uncap', n, reward: { whet: 3 * n } }));
+[1000, 10000, 50000].forEach((n) => GOALS.push({ id: 'kill' + n, title: `敵を ${n.toLocaleString('ja-JP')} 体倒す`, type: 'kill', n, reward: { yen: 5 * n, awk: n / 1000 } }));
 const GOAL_BY_ID = Object.fromEntries(GOALS.map((g) => [g.id, g]));

@@ -1,606 +1,726 @@
-// ゲームの中身: 状態・作業の進め方・依頼・道具・保存
+// ゲームの中身: 状態・戦い・落とし物・レイド・武器の強化・保存
 'use strict';
 
-const APP_VERSION = '1.2';
-const SAVE_VERSION = 1;
-const BOOST_SEC = 0.15;      // 作業のカードを 1 回叩くと進む秒数
-const BOOST_GAP_MS = 90;     // 叩いた回数として数える最短の間隔
-const AWAY_REPORT_SEC = 60;  // これより長く離れていたら、留守の間のまとめを出す
+const APP_VERSION = '2.0';
+const SAVE_VERSION = 2;
+const AUTO_MS = 600;           // オートで 1 回動くまでの間
+const AUTO_CATCHUP_SEC = 3600; // 裏に回っていた間に進める上限
+const LOG_MAX = 40;
 
 let state = null;
 let resetting = false;
+let battle = null;       // いまの戦い（保存しない）
+let session = null;      // 同じクエストを続けて回した分のまとめ
+const pendingStory = []; // まだ見せていない物語
+const events = [];       // 画面に知らせること（勝った・負けた）
+
+const rnd = (a, b) => a + Math.random() * (b - a);
+const rndInt = (a, b) => Math.floor(rnd(a, b + 1));
+const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
+const chance = (p) => Math.random() < p;
 
 function makeDefault() {
-    return {
+    const s = {
         saveVersion: SAVE_VERSION,
         appVersion: APP_VERSION,
-        coins: 0,
-        rep: 0,
-        skills: Object.fromEntries(SKILLS.map((s) => [s.id, { xp: 0 }])),
-        tools: Object.fromEntries(SKILLS.map((s) => [s.id, 0])),
+        rank: 1, exp: 0, yen: 0,
         inv: {},
-        seen: {},
-        current: null,              // { id, progress }
-        orders: [],                 // { id, giver, item, qty, coins, rep, xp }
-        orderTimer: 20,             // 次の依頼が届くまでの秒数
-        orderSeq: 0,
-        story: 0,                   // 村の頼みごとの何番目か
-        mastery: {},                // 作業ごとの回数
-        built: {},                  // 建てた物 { id: true }
-        building: {},               // 建てている途中で納めた品 { 建物: { 品: 数 } }
-        festival: null,             // { n: 何回目, need: { 品: 数 }, given: { 品: 数 } }
-        festivals: 0,               // 開いた回数
-        daily: null,                // { day, tasks: [{ type, ..., base, need, claimed }], bonus }
-        streak: 0,                  // 日課を続けた日数
-        streakDay: '',              // 最後に日課を全部終えた日
-        goals: {},                  // 受け取った目標 { id: true }
-        stats: { made: {}, ordersDone: 0, coinsEarned: 0, actions: 0, boosts: 0, playSec: 0, started: Date.now() },
-        settings: { theme: 'auto', skillTab: 'gather' },
+        weapons: [], wseq: 0,
+        dex: {},
+        grids: Array.from({ length: GRID_SETS }, () => ({ main: null, subs: [] })), grid: 0,
+        abil: { slash: 1 }, equip: ['slash'],
+        mastery: {}, mpBonus: 0,
+        cleared: GATES.map(() => 0), deepMax: 0,
+        sel: { kind: 'gate', g: 0, f: 1 },
+        raids: [], raidSeq: 0,
+        auto: false, repeat: false,
+        story: {},
+        goals: {},
+        stats: { kills: 0, stages: 0, raids: 0, rare: 0, playSec: 0, started: Date.now() },
+        settings: { theme: 'auto' },
         lastTick: Date.now(),
     };
-}
-
-// ---------- レベル ----------
-
-function levelFromXp(xp) {
-    let lo = 1, hi = MAX_LEVEL;
-    while (lo < hi) {
-        const mid = (lo + hi + 1) >> 1;
-        if (XP_TOTAL[mid] <= xp) lo = mid; else hi = mid - 1;
-    }
-    return lo;
-}
-const skillLevel = (id) => levelFromXp(state.skills[id].xp);
-const totalLevel = () => SKILLS.reduce((s, k) => s + skillLevel(k.id), 0);
-
-// 今のレベルの中での進み具合 { into, need, ratio }
-function levelProgress(id) {
-    const xp = state.skills[id].xp, L = levelFromXp(xp);
-    if (L >= MAX_LEVEL) return { into: 0, need: 0, ratio: 1 };
-    const into = xp - XP_TOTAL[L], need = XP_TOTAL[L + 1] - XP_TOTAL[L];
-    return { into, need, ratio: into / need };
-}
-
-function repRank(rep = state.rep) {
-    let r = 0;
-    REP_RANKS.forEach((k, i) => { if (rep >= k.rep) r = i; });
-    return r;
-}
-const orderSlots = () => 3 + (repRank() >= 3 ? 1 : 0) + (repRank() >= 5 ? 1 : 0) + villageBonus('slot');
-
-// ---------- 村づくりの効き目 ----------
-
-function villageBonus(type, skill) {
-    let v = 0;
-    BUILDINGS.forEach((b) => {
-        if (!state.built[b.id] || b.bonus.type !== type) return;
-        if (type === 'speed' && b.bonus.skill && b.bonus.skill !== skill) return;
-        v += b.bonus.v;
-    });
-    return v;
-}
-const offlineCap = () => OFFLINE_CAP + villageBonus('offline');
-const xpMult = () => 1 + villageBonus('xp');
-const sellMult = () => 1 + villageBonus('sell');
-
-// ---------- 熟練 ----------
-
-const masteryCount = (id) => state.mastery[id] || 0;
-function masteryLevel(id) {
-    const n = masteryCount(id);
-    let L = 0;
-    while (L < MASTERY_STEPS.length && n >= MASTERY_STEPS[L]) L++;
-    return L;
-}
-// 次の段までの { into, need, ratio }。最後まで上げたら need は 0
-function masteryProgress(id) {
-    const L = masteryLevel(id), n = masteryCount(id);
-    if (L >= MASTERY_STEPS.length) return { into: 0, need: 0, ratio: 1 };
-    const from = L ? MASTERY_STEPS[L - 1] : 0, to = MASTERY_STEPS[L];
-    return { into: n - from, need: to - from, ratio: (n - from) / (to - from) };
+    const w = newWeapon(s, STARTER_WEAPON);
+    s.grids[0].main = w.uid;
+    return s;
 }
 
 // ---------- 持ち物 ----------
-
 const have = (id) => state.inv[id] || 0;
 function addItem(id, n) {
-    state.inv[id] = have(id) + n;
-    if (n > 0) state.seen[id] = true;
+    if (!n) return;
+    state.inv[id] = (state.inv[id] || 0) + n;
     if (state.inv[id] <= 0) delete state.inv[id];
 }
-
-// ---------- 作業 ----------
-
-// 速さの倍率: 道具・熟練・村・祭り
-const speedMult = (a) => 1 + TOOL_SPEED * state.tools[a.skill] + MASTERY_SPEED * masteryLevel(a.id) + villageBonus('speed', a.skill) + FESTIVAL_SPEED * state.festivals;
-const actionTime = (a) => a.time / speedMult(a);
-const doubleChance = (a) => TOOL_DOUBLE * state.tools[a.skill] + MASTERY_DOUBLE * masteryLevel(a.id);
-const actionXp = (a) => Math.round(a.xp * xpMult());
-const isUnlocked = (a) => skillLevel(a.skill) >= a.level;
-const hasInputs = (a) => Object.entries(a.in).every(([id, n]) => have(id) >= n);
-
-// 作業を始める。始められないときは理由を返す
-function startAction(id) {
-    const a = ACTION_BY_ID[id];
-    if (!a) return '作業が見つかりません';
-    if (!isUnlocked(a)) return `${SKILL_BY_ID[a.skill].name} Lv ${a.level} で解放されます`;
-    if (!hasInputs(a)) return '材料が足りません';
-    if (state.current && state.current.id === id) return null;
-    state.current = { id, progress: 0 };
-    return null;
+const canPay = (need, yen = 0) => state.yen >= yen && Object.entries(need).every(([id, n]) => have(id) >= n);
+function pay(need, yen = 0) {
+    state.yen -= yen;
+    Object.entries(need).forEach(([id, n]) => addItem(id, -n));
 }
-function stopAction() { state.current = null; }
-
-// 1 回ぶん仕上げる。log に結果を足す。経験の前後のレベルも記録する
-function completeOnce(a, log) {
-    Object.entries(a.in).forEach(([id, n]) => { addItem(id, -n); log.used[id] = (log.used[id] || 0) + n; });
-    const mult = Math.random() < doubleChance(a) ? 2 : 1;
-    Object.entries(a.out).forEach(([id, n]) => {
-        const got = n * mult;
-        addItem(id, got);
-        log.got[id] = (log.got[id] || 0) + got;
-        state.stats.made[id] = (state.stats.made[id] || 0) + got;
-    });
-    if (mult > 1) log.doubles++;
-    const before = skillLevel(a.skill);
-    const xp = actionXp(a);
-    state.skills[a.skill].xp += xp;
-    log.xp[a.skill] = (log.xp[a.skill] || 0) + xp;
-    const after = skillLevel(a.skill);
-    if (after > before) log.levelUps.push({ skill: a.skill, level: after });
-    const mBefore = masteryLevel(a.id);
-    state.mastery[a.id] = masteryCount(a.id) + 1;
-    if (masteryLevel(a.id) > mBefore) log.mastery.push({ id: a.id, level: masteryLevel(a.id) });
-    state.stats.actions++;
-    log.done++;
-}
-
-const newLog = () => ({ got: {}, used: {}, xp: {}, levelUps: [], mastery: [], done: 0, doubles: 0, stopped: null, orders: 0 });
-
-// 作業を sec 秒ぶん進める
-function advanceAction(sec, log) {
-    let t = sec;
-    let guard = 0;
-    while (state.current && t > 0 && guard++ < 200000) {
-        const a = ACTION_BY_ID[state.current.id];
-        if (!a) { state.current = null; break; }
-        if (!hasInputs(a)) { log.stopped = a.id; state.current = null; break; }
-        const need = actionTime(a) - state.current.progress;
-        if (t >= need) {
-            t -= need;
-            state.current.progress = 0;
-            completeOnce(a, log);
-            if (!hasInputs(a)) { log.stopped = a.id; state.current = null; }
-        } else {
-            state.current.progress += t;
-            t = 0;
-        }
-    }
-}
-
-// 依頼の届く時間を進める
-function advanceOrders(sec, log) {
-    state.orderTimer -= sec;
-    let guard = 0;
-    while (state.orderTimer <= 0 && guard++ < 50) {
-        if (state.orders.length < orderSlots()) {
-            const o = makeOrder();
-            if (o) { state.orders.push(o); log.orders++; }
-            state.orderTimer += ORDER_INTERVAL;
-        } else {
-            state.orderTimer = ORDER_INTERVAL;
-        }
-    }
-}
-
-function advance(sec, log = newLog()) {
-    sec = Math.max(0, Math.min(sec, offlineCap()));
-    advanceAction(sec, log);
-    advanceOrders(sec, log);
-    state.stats.playSec += sec;
-    return log;
-}
-
-// 作業のカードを叩く: 少し早く進む
-let lastBoostAt = -Infinity;
-function boost(now = performance.now()) {
-    if (!state.current) return null;
-    if (now - lastBoostAt < BOOST_GAP_MS) return null;
-    lastBoostAt = now;
-    state.stats.boosts++;
-    const log = newLog();
-    advanceAction(BOOST_SEC, log);
-    return log;
-}
-
-// ---------- 依頼 ----------
-
-// 依頼に出る品: 作れる品のうち、新しいものほど出やすい
-function orderCandidates() {
-    const list = [];
-    ACTIONS.forEach((a) => {
-        if (!isUnlocked(a)) return;
-        const id = Object.keys(a.out)[0];
-        list.push({ id, weight: (a.skill === 'gather' ? 0.6 : 1) * (1 + a.level / 10) });
-    });
-    return list;
-}
-
-function makeOrder() {
-    const cands = orderCandidates();
-    if (!cands.length) return null;
-    const sum = cands.reduce((s, c) => s + c.weight, 0);
-    let r = Math.random() * sum, pick = cands[0];
-    for (const c of cands) { r -= c.weight; if (r <= 0) { pick = c; break; } }
-    const item = ITEM_BY_ID[pick.id];
-    const qty = Math.max(1, Math.min(20, Math.round((6 + Math.random() * 10) / (1 + item.value / 25))));
-    const maker = MAKER_OF[item.id];
-    const rank = repRank();
-    const giver = GIVERS[Math.floor(Math.random() * GIVERS.length)];
-    return {
-        id: ++state.orderSeq,
-        giver,
-        item: item.id,
-        qty,
-        coins: Math.ceil(item.value * qty * (1.6 + rank * REP_BONUS + villageBonus('reward'))),
-        rep: 1 + Math.floor(item.value * qty / 150),
-        xp: Math.round(maker.xp * qty * 0.5),
-        skill: maker.skill,
-    };
-}
-
-function deliverOrder(orderId) {
-    const i = state.orders.findIndex((o) => o.id === orderId);
-    if (i < 0) return '依頼が見つかりません';
-    const o = state.orders[i];
-    if (have(o.item) < o.qty) return '品が足りません';
-    addItem(o.item, -o.qty);
-    state.coins += o.coins;
-    state.stats.coinsEarned += o.coins;
-    const rankBefore = repRank();
-    state.rep += o.rep;
-    const before = skillLevel(o.skill);
-    state.skills[o.skill].xp += o.xp;
-    state.orders.splice(i, 1);
-    state.stats.ordersDone++;
-    return { order: o, levelUp: skillLevel(o.skill) > before ? skillLevel(o.skill) : 0, rankUp: repRank() > rankBefore ? repRank() : 0 };
-}
-
-function declineOrder(orderId) {
-    const i = state.orders.findIndex((o) => o.id === orderId);
-    if (i >= 0) state.orders.splice(i, 1);
-}
-
-// ---------- 村の頼みごと ----------
-
-function storyStatus() {
-    const s = STORY[state.story];
-    if (!s) return null;
-    const g = s.goal;
-    let now = 0, need = 0;
-    if (g.type === 'deliver') { now = have(g.item); need = g.qty; }
-    if (g.type === 'level') { now = skillLevel(g.skill); need = g.level; }
-    if (g.type === 'orders') { now = state.stats.ordersDone; need = g.n; }
-    return { step: s, now: Math.min(now, need), need, ready: now >= need };
-}
-
-function claimStory() {
-    const st = storyStatus();
-    if (!st || !st.ready) return null;
-    const g = st.step.goal;
-    if (g.type === 'deliver') addItem(g.item, -g.qty);
-    state.coins += st.step.reward;
-    state.stats.coinsEarned += st.step.reward;
-    state.rep += 2;
-    state.story++;
-    return st.step;
-}
-
-// ---------- 売る・道具 ----------
-
-const sellPrice = (id) => Math.ceil(ITEM_BY_ID[id].value * sellMult());
-
 function sellItem(id, n) {
     n = Math.min(n, have(id));
     if (n <= 0) return 0;
-    const gain = sellPrice(id) * n;
     addItem(id, -n);
-    state.coins += gain;
-    state.stats.coinsEarned += gain;
-    return gain;
+    const y = ITEM_BY_ID[id].sell * n;
+    state.yen += y;
+    return y;
 }
 
-function toolInfo(skill) {
-    const lv = state.tools[skill];
-    return { lv, max: lv >= TOOL_MAX, cost: toolCost(lv), needLevel: toolNeedLevel(lv) };
+// ---------- 武器 ----------
+function newWeapon(s, id) {
+    const inst = { uid: ++s.wseq, id, lv: 1, exp: 0, star: 0, slv: 1, lock: false };
+    s.weapons.push(inst);
+    s.dex[id] = true;
+    return inst;
+}
+const winst = (uid) => state.weapons.find((w) => w.uid === uid) || null;
+const wCap = (inst) => STAR_MAX_LV[inst.star];
+const wAtk = (inst) => Math.round(WEAPON_BY_ID[inst.id].atk * (1 + W_LV_GROWTH * (inst.lv - 1)));
+const wHp = (inst) => Math.round(WEAPON_BY_ID[inst.id].hp * (1 + W_LV_GROWTH * (inst.lv - 1)));
+const wSkills = (inst) => WEAPON_BY_ID[inst.id].skills.map((s) => ({ kind: s.kind, val: Math.round(s.per * inst.slv * 10) / 10 }));
+const wSell = (inst) => Math.round(W_RARITY[WEAPON_BY_ID[inst.id].rar].sell * (1 + WEAPON_BY_ID[inst.id].tier * 0.5));
+const stoneYen = (inst, msId) => Math.ceil(ITEM_BY_ID[msId].exp / 10 * (1 + WEAPON_BY_ID[inst.id].tier / 2));
+const inGrid = (uid) => state.grids.some((g) => g.main === uid || g.subs.includes(uid));
+
+// 魔石で強くする。返り値: 使った数
+function feedStones(uid, msId, n) {
+    const inst = winst(uid);
+    if (!inst) return 0;
+    const w = WEAPON_BY_ID[inst.id];
+    let used = 0;
+    while (used < n && inst.lv < wCap(inst) && have(msId) > 0 && state.yen >= stoneYen(inst, msId)) {
+        addItem(msId, -1);
+        state.yen -= stoneYen(inst, msId);
+        inst.exp += ITEM_BY_ID[msId].exp;
+        used++;
+        while (inst.lv < wCap(inst) && inst.exp >= weaponExpNeed(w, inst.lv)) { inst.exp -= weaponExpNeed(w, inst.lv); inst.lv++; }
+        if (inst.lv >= wCap(inst)) inst.exp = 0;
+    }
+    return used;
+}
+// 上限まで上げるのに要る魔石の数
+function stonesToCap(inst, msId) {
+    const w = WEAPON_BY_ID[inst.id];
+    let need = -inst.exp;
+    for (let L = inst.lv; L < wCap(inst); L++) need += weaponExpNeed(w, L);
+    return Math.max(0, Math.ceil(need / ITEM_BY_ID[msId].exp));
+}
+function uncapWeapon(uid) {
+    const inst = winst(uid);
+    if (!inst || inst.star >= STAR_MAX) return false;
+    const c = uncapCost(WEAPON_BY_ID[inst.id], inst.star);
+    if (!canPay(c.need, c.yen)) return false;
+    pay(c.need, c.yen);
+    inst.star++;
+    return true;
+}
+// 同じ武器を重ねるか、砥石でスキルを上げる。src は uid か 'whet'
+const dupesOf = (inst) => state.weapons.filter((o) => o.uid !== inst.uid && o.id === inst.id && !o.lock && !inGrid(o.uid));
+function skillUp(uid, src) {
+    const inst = winst(uid);
+    if (!inst || inst.slv >= SLV_MAX) return false;
+    if (src === 'whet') {
+        if (have('whet') < 1) return false;
+        addItem('whet', -1);
+    } else {
+        const d = dupesOf(inst).find((o) => o.uid === src);
+        if (!d) return false;
+        state.weapons = state.weapons.filter((o) => o.uid !== d.uid);
+    }
+    inst.slv++;
+    return true;
+}
+function sellWeapon(uid) {
+    const inst = winst(uid);
+    if (!inst || inst.lock || inGrid(uid)) return 0;
+    state.weapons = state.weapons.filter((o) => o.uid !== uid);
+    const y = wSell(inst);
+    state.yen += y;
+    return y;
+}
+// 編成に入っていない、鍵の掛かっていない N の武器をまとめて売る
+function sellAllN() {
+    let y = 0, n = 0;
+    state.weapons.filter((o) => WEAPON_BY_ID[o.id].rar === 'N' && !o.lock && !inGrid(o.uid) && o.lv === 1 && o.star === 0).forEach((o) => { y += sellWeapon(o.uid); n++; });
+    return { y, n };
+}
+function craftWeapon(id) {
+    const w = WEAPON_BY_ID[id];
+    const c = craftCost(w);
+    if (!c || !canPay(c.need, c.yen)) return null;
+    pay(c.need, c.yen);
+    return newWeapon(state, id);
 }
 
-function buyTool(skill) {
-    const t = toolInfo(skill);
-    if (t.max) return '最後まで強くしてあります';
-    if (skillLevel(skill) < t.needLevel) return `${SKILL_BY_ID[skill].name} Lv ${t.needLevel} から強くできます`;
-    if (state.coins < t.cost) return 'コインが足りません';
-    state.coins -= t.cost;
-    state.tools[skill]++;
-    return null;
+// ---------- 編成 ----------
+const grid = () => state.grids[state.grid];
+function gridWeapons() {
+    const g = grid();
+    return [g.main, ...g.subs].map(winst).filter(Boolean);
 }
+function setMain(uid) {
+    const g = grid();
+    if (!winst(uid)) return;
+    g.subs = g.subs.filter((u) => u !== uid);
+    g.main = uid;
+}
+function toggleSub(uid) {
+    const g = grid();
+    if (!winst(uid) || g.main === uid) return false;
+    if (g.subs.includes(uid)) { g.subs = g.subs.filter((u) => u !== uid); return true; }
+    if (g.subs.length >= gridSlots(state.rank) - 1) return false;
+    g.subs.push(uid);
+    return true;
+}
+const playerEl = () => { const m = winst(grid().main); return m ? WEAPON_BY_ID[m.id].el : null; };
+const mLv = (id) => state.mastery[id] || 0;
+const mVal = (id) => mLv(id) * MASTERY_BY_ID[id].per;
 
-// ---------- 村づくり ----------
-
-const builtCount = () => BUILDINGS.filter((b) => state.built[b.id]).length;
-
-function buildingStatus(b) {
-    const given = state.building[b.id] || {};
-    const rows = Object.entries(b.need).map(([id, n]) => ({ id, need: n, given: Math.min(n, given[id] || 0) }));
+// 主人公の強さ
+function calcStats() {
+    const ws = gridWeapons();
+    const el = playerEl();
+    const sk = { atk: 0, hp: 0, da: 0, ta: 0, crit: 0, ougi: 0 };
+    let atkSum = 0, hpSum = 0;
+    ws.forEach((inst) => {
+        atkSum += wAtk(inst);
+        hpSum += wHp(inst);
+        if (WEAPON_BY_ID[inst.id].el === el) wSkills(inst).forEach((s) => { sk[s.kind] += s.val / 100; });
+    });
+    const main = winst(grid().main);
+    const atk = Math.round((baseAtk(state.rank) + atkSum) * (1 + sk.atk + mVal('atk')));
+    const hp = Math.round((baseHp(state.rank) + hpSum) * (1 + sk.hp + mVal('hp')));
     return {
-        open: totalLevel() >= b.total,
-        built: !!state.built[b.id],
-        rows,
-        itemsDone: rows.every((r) => r.given >= r.need),
+        el, atk, hp, sk,
+        da: Math.min(0.75, BASE_DA + sk.da + mVal('da')),
+        ta: Math.min(0.5, BASE_TA + sk.ta + mVal('ta')),
+        crit: Math.min(0.8, BASE_CRIT + sk.crit + mVal('crit')),
+        ougi: sk.ougi + mVal('ougi'),
+        def: mVal('def'),
+        charge: mVal('charge'),
+        potions: POTIONS + mLv('potion'),
+        ougiName: main ? W_TYPES[WEAPON_BY_ID[main.id].type].ougi : '奥義',
     };
 }
+const power = (st = calcStats()) => Math.round(st.atk * (1 + st.da + 2 * st.ta) * (1 + st.crit * 0.5) + st.hp / 4);
 
-// 品を納める。納めた数を返す
-function giveToBuilding(bid, item) {
-    const b = BUILDING_BY_ID[bid];
-    if (!b || state.built[bid] || !b.need[item] || totalLevel() < b.total) return 0;
-    const g = state.building[bid] || (state.building[bid] = {});
-    const n = Math.min(have(item), b.need[item] - (g[item] || 0));
-    if (n <= 0) return 0;
-    addItem(item, -n);
-    g[item] = (g[item] || 0) + n;
-    return n;
-}
-
-function build(bid) {
-    const b = BUILDING_BY_ID[bid];
-    if (!b) return '建物が見つかりません';
-    const st = buildingStatus(b);
-    if (st.built) return 'もう建っています';
-    if (!st.open) return `合計のレベル ${b.total} から建てられます`;
-    if (!st.itemsDone) return '品が足りません';
-    if (state.coins < b.coins) return 'コインが足りません';
-    state.coins -= b.coins;
-    state.built[bid] = true;
-    delete state.building[bid];
-    ensureFestival();
-    return null;
-}
-
-// ---------- ふわふわ祭り ----------
-
-const festivalOpen = () => builtCount() >= 1;
-
-function makeFestival(n) {
-    const cands = [];
-    ACTIONS.forEach((a) => { if (isUnlocked(a)) cands.push(Object.keys(a.out)[0]); });
-    const pool = cands.slice(-12);
-    const need = {};
-    let guard = 0;
-    while (Object.keys(need).length < Math.min(FESTIVAL_ITEMS, pool.length) && guard++ < 100) {
-        const id = pool[Math.floor(Math.random() * pool.length)];
-        if (need[id]) continue;
-        need[id] = Math.max(2, Math.min(300, Math.ceil(250 * (1 + 0.25 * n) / ITEM_BY_ID[id].value)));
+// ---------- ランク・能力・修練 ----------
+function gainExp(n) {
+    const ups = [];
+    state.exp += n;
+    while (state.rank < RANK_MAX && state.exp >= rankExpNeed(state.rank)) {
+        state.exp -= rankExpNeed(state.rank);
+        state.rank++;
+        ups.push(state.rank);
     }
-    const value = Object.entries(need).reduce((t, [id, q]) => t + ITEM_BY_ID[id].value * q, 0);
-    return { n, need, given: {}, reward: Math.round(value * 1.5) };
+    if (state.rank >= RANK_MAX) state.exp = 0;
+    if (ups.length) unlockAbilities();
+    return ups;
+}
+function unlockAbilities() {
+    ABILITIES.forEach((a) => {
+        if (state.rank >= a.rank && !state.abil[a.id]) {
+            state.abil[a.id] = 1;
+            if (state.equip.length < abilSlots(state.rank)) state.equip.push(a.id);
+        }
+    });
+}
+function toggleEquip(id) {
+    if (!state.abil[id]) return false;
+    if (state.equip.includes(id)) { state.equip = state.equip.filter((x) => x !== id); return true; }
+    if (state.equip.length >= abilSlots(state.rank)) return false;
+    state.equip.push(id);
+    return true;
+}
+function abilLvUp(id) {
+    const lv = state.abil[id];
+    if (!lv || lv >= ABIL_MAX) return false;
+    const c = abilLvCost(lv);
+    if (!canPay({ awk: c.awk }, c.yen)) return false;
+    pay({ awk: c.awk }, c.yen);
+    state.abil[id] = lv + 1;
+    return true;
+}
+const mpSpent = () => MASTERY.reduce((s, m) => { let t = 0; for (let l = 0; l < mLv(m.id); l++) t += masteryCost(l); return s + t; }, 0);
+const mpFree = () => state.rank - 1 + state.mpBonus - mpSpent();
+function masteryUp(id) {
+    const m = MASTERY_BY_ID[id];
+    if (!m || mLv(id) >= m.max || mpFree() < masteryCost(mLv(id))) return false;
+    state.mastery[id] = mLv(id) + 1;
+    return true;
+}
+function convertDeep() {
+    if (have('deep') < DEEP_PER_POINT) return false;
+    addItem('deep', -DEEP_PER_POINT);
+    state.mpBonus++;
+    return true;
+}
+function resetMastery() { state.mastery = {}; }
+
+// ---------- クエスト ----------
+const gateOpen = (g) => g === 0 || state.cleared[g - 1] >= FLOORS;
+const floorOpen = (g, f) => gateOpen(g) && f <= state.cleared[g] + 1;
+const deepOpen = () => state.cleared[GATES.length - 1] >= FLOORS;
+const gatesCleared = () => state.cleared.filter((c) => c >= FLOORS).length;
+function maxD() {
+    if (state.deepMax > 0) return deepD(state.deepMax);
+    let d = 0;
+    state.cleared.forEach((c, g) => { if (c > 0) d = gateD(g, c); });
+    return d;
+}
+const findRaid = (rid) => state.raids.find((r) => r.rid === rid) || null;
+
+function questInfo(q) {
+    if (q.kind === 'gate') {
+        const gate = GATES[q.g];
+        return { name: `${gate.name} ${q.f} 階`, gate, d: gateD(q.g, q.f), boss: q.f === FLOORS, el: gate.el };
+    }
+    if (q.kind === 'deep') {
+        const gate = GATES[(q.n - 1) % GATES.length];
+        return { name: `深層 ${q.n} 階`, gate, d: deepD(q.n), boss: q.n % 5 === 0, el: gate.el, deep: true };
+    }
+    const r = findRaid(q.rid);
+    return r ? { name: RAIDS[r.el].name, d: r.d, el: r.el, raid: r } : null;
+}
+function questOpen(q) {
+    if (q.kind === 'gate') return q.g >= 0 && q.g < GATES.length && floorOpen(q.g, q.f);
+    if (q.kind === 'deep') return deepOpen() && q.n >= 1 && q.n <= state.deepMax + 1;
+    const r = findRaid(q.rid);
+    return !!r && r.until > Date.now();
+}
+const sameQuest = (a, b) => a && b && a.kind === b.kind && a.g === b.g && a.f === b.f && a.n === b.n && a.rid === b.rid;
+
+function makeEnemy(info, wave) {
+    if (info.raid) {
+        const r = info.raid;
+        return { name: RAIDS[r.el].name, shape: RAIDS[r.el].shape, el: r.el, hp: r.hp, maxHp: r.maxHp, atk: Math.round(enemyAtk(r.d) * RAID_ATK_MUL), ct: 0, ctMax: 3, boss: true, raid: true };
+    }
+    const boss = info.boss && wave === WAVES - 1;
+    const [name, shape] = boss ? info.gate.boss : pick(info.gate.enemies);
+    const hp = Math.round(enemyHp(info.d) * (boss ? BOSS_HP : 1) * rnd(0.92, 1.08));
+    return { name, shape, el: info.el, hp, maxHp: hp, atk: Math.round(enemyAtk(info.d) * (boss ? BOSS_ATK : 1)), ct: 0, ctMax: boss ? 3 : rndInt(3, 5), boss };
 }
 
-function ensureFestival() {
-    if (!state.festival && festivalOpen()) state.festival = makeFestival(state.festivals + 1);
+function storyOnce(key) {
+    if (!STORY[key] || state.story[key]) return;
+    state.story[key] = true;
+    pendingStory.push(key);
 }
 
-function festivalStatus() {
-    const f = state.festival;
-    if (!f) return null;
-    const rows = Object.entries(f.need).map(([id, n]) => ({ id, need: n, given: Math.min(n, f.given[id] || 0) }));
-    return { f, rows, ready: rows.every((r) => r.given >= r.need) };
+// 戦いを始める。返り値: 始めたか
+function startQuest(q, keepSession = false) {
+    if (!questOpen(q)) return false;
+    const info = questInfo(q);
+    const st = calcStats();
+    if (!st.el) return false;
+    state.sel = { ...q };
+    if (!keepSession || !session || !sameQuest(session.q, q)) session = { q: { ...q }, clears: 0, got: {}, weapons: {}, yen: 0, exp: 0, rares: 0 };
+    battle = {
+        q: { ...q }, info, st, wave: 0, waves: info.raid ? 1 : WAVES,
+        enemy: makeEnemy(info, 0),
+        php: st.hp, pmax: st.hp, charge: 0, cd: {}, potions: st.potions,
+        buffs: {}, ebuffs: {}, turn: 1, log: [], over: null,
+        got: {}, weapons: [], rares: [], yen: 0, exp: 0, ups: [],
+    };
+    if (q.kind === 'gate') storyOnce('in' + q.g);
+    if (q.kind === 'raid') storyOnce('raid');
+    logB(`${info.name}に入った`);
+    logB(`${battle.enemy.name}が現れた`);
+    return true;
+}
+function logB(text, cls = '') {
+    battle.log.push({ text, cls });
+    if (battle.log.length > LOG_MAX) battle.log.shift();
+}
+function retreat() {
+    if (!battle || battle.over) return;
+    battle.over = 'retreat';
+    logB('撤退した');
+}
+function closeBattle() { battle = null; }
+
+const elemMul = (pe, ee) => (hasAdv(pe, ee) ? ADV_DMG : hasAdv(ee, pe) ? DISADV_DMG : 1);
+const elemCut = (pe, ee) => (hasAdv(pe, ee) ? ADV_CUT : hasAdv(ee, pe) ? DISADV_CUT : 1);
+const buffV = (b, key) => (b[key] ? b[key].v : 0);
+function atkNow() {
+    const b = battle;
+    return b.st.atk * (1 + buffV(b.buffs, 'atk') + buffV(b.buffs, 'awaken'));
+}
+// 敵に与えるダメージの倍率
+const hitMul = () => elemMul(battle.st.el, battle.enemy.el) * (1 + buffV(battle.ebuffs, 'vuln'));
+
+function hurtEnemy(dmg) {
+    const e = battle.enemy;
+    dmg = Math.max(1, Math.round(dmg));
+    e.hp = Math.max(0, e.hp - dmg);
+    if (e.raid && battle.info.raid) battle.info.raid.hp = e.hp;
+    return dmg;
 }
 
-function giveToFestival(item) {
-    const f = state.festival;
-    if (!f || !f.need[item]) return 0;
-    const n = Math.min(have(item), f.need[item] - (f.given[item] || 0));
-    if (n <= 0) return 0;
-    addItem(item, -n);
-    f.given[item] = (f.given[item] || 0) + n;
-    return n;
+// 攻撃。奥義ゲージが満タンなら奥義になる
+function doAttack() {
+    const b = battle, st = b.st;
+    if (b.charge >= 100) {
+        const dmg = hurtEnemy(atkNow() * OUGI_MUL * (1 + st.ougi) * hitMul() * rnd(0.97, 1.03));
+        b.charge = 0;
+        logB(`${st.ougiName}  ${fmtN(dmg)}`, 'ougi');
+        b.lastHit = { kind: 'ougi', dmg };
+        return;
+    }
+    let hits = 1, mul = 1;
+    if (b.buffs.combo) { hits = 3; mul = b.buffs.combo.v; delete b.buffs.combo; }
+    else {
+        const aw = b.buffs.awaken ? 1 : 0;
+        const r = Math.random();
+        if (r < st.ta + aw * 0.15) hits = 3;
+        else if (r < st.ta + st.da + aw * 0.45) hits = 2;
+    }
+    let total = 0, crit = false;
+    for (let i = 0; i < hits && b.enemy.hp > 0; i++) {
+        const c = chance(st.crit);
+        crit = crit || c;
+        total += hurtEnemy(atkNow() * mul * hitMul() * rnd(0.95, 1.05) * (c ? CRIT_MUL : 1));
+    }
+    b.charge = Math.min(100, b.charge + CHARGE_GAIN[hits - 1] * (1 + st.charge));
+    logB(`${['攻撃', '二回攻撃', '三回攻撃'][hits - 1]}${crit ? '・会心' : ''}  ${fmtN(total)}`, crit ? 'crit' : '');
+    b.lastHit = { kind: hits > 1 ? 'multi' : 'hit', dmg: total };
+}
+const fmtN = (n) => Math.floor(n).toLocaleString('ja-JP');
+
+function enemyTurn() {
+    const b = battle, e = b.enemy;
+    e.ct++;
+    const special = e.ct >= e.ctMax;
+    if (special) e.ct = 0;
+    if (b.buffs.guard) {
+        delete b.buffs.guard;
+        logB(`${e.name}の${special ? '大技' : '攻撃'}を防いだ`, 'guard');
+        return;
+    }
+    const cut = (1 - Math.min(0.9, b.st.def + buffV(b.buffs, 'cut'))) * (1 - buffV(b.ebuffs, 'weaken'));
+    const dmg = Math.max(1, Math.round(e.atk * (special ? SPECIAL_MUL : 1) * rnd(0.9, 1.1) * elemCut(b.st.el, e.el) * cut));
+    b.php = Math.max(0, b.php - dmg);
+    logB(`${e.name}の${special ? '大技' : '攻撃'}  ${fmtN(dmg)}`, special ? 'hurt big' : 'hurt');
+    b.lastHurt = { dmg, special };
+    if (b.php <= 0) lose();
+}
+function endTurn() {
+    const b = battle;
+    [b.buffs, b.ebuffs].forEach((set) => Object.keys(set).forEach((k) => { if (--set[k].turns <= 0) delete set[k]; }));
+    Object.keys(b.cd).forEach((k) => { if (b.cd[k] > 0) b.cd[k]--; });
+    b.turn++;
 }
 
-function holdFestival() {
-    const st = festivalStatus();
-    if (!st || !st.ready) return null;
-    state.festivals++;
-    state.coins += st.f.reward;
-    state.stats.coinsEarned += st.f.reward;
-    state.festival = makeFestival(state.festivals + 1);
-    return st.f;
+// 敵を倒したとき
+function onKill() {
+    const b = battle, e = b.enemy, info = b.info;
+    state.stats.kills++;
+    logB(`${e.name}を倒した`, 'win');
+    if (!info.raid) {
+        const g = info.gate.index;
+        if (chance(DROP.common)) addGot(matId(g, 0), rndInt(1, 2));
+        if (chance(DROP.uncommon)) addGot(matId(g, 1), 1);
+        if (chance(DROP.stone)) addGot(stoneFor(info.d), 1);
+        if (e.boss && info.d >= 10 && chance(0.3)) addGot(stoneFor(info.d - 10), rndInt(1, 3));
+    }
+    if (b.wave + 1 < b.waves) {
+        b.wave++;
+        b.enemy = makeEnemy(info, b.wave);
+        logB(`${b.enemy.name}が現れた`);
+    } else win();
+}
+function addGot(id, n) {
+    battle.got[id] = (battle.got[id] || 0) + n;
+    if (ITEM_BY_ID[id].rarity >= 3) battle.rares.push(id);
 }
 
-// ---------- 日課 ----------
-
-function dayKey(d = new Date()) {
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+function win() {
+    const b = battle, info = b.info, q = b.q;
+    b.over = 'win';
+    let mulYen = 1, mulExp = 1;
+    if (info.raid) {
+        const r = info.raid;
+        mulYen = mulExp = 6;
+        addGot('frag_' + r.el, rndInt(2, 4));
+        if (chance(RAID_CORE)) addGot('core_' + r.el, 1);
+        if (chance(RAID_WEAPON)) b.weapons.push('r_' + r.el);
+        state.raids = state.raids.filter((x) => x.rid !== r.rid);
+        state.stats.raids++;
+    } else {
+        const g = info.gate.index;
+        if (chance(DROP.rare)) addGot(matId(g, 2), 1);
+        if (info.boss && chance(DROP.bossRare)) addGot(matId(g, 3), 1);
+        const dropW = WEAPONS.find((w) => w.how === 'drop' && w.gate === g);
+        const bossW = WEAPONS.find((w) => w.how === 'boss' && w.gate === g);
+        if (dropW && chance(DROP.weapon)) b.weapons.push(dropW.id);
+        if (info.boss && bossW && chance(DROP.bossWeapon)) b.weapons.push(bossW.id);
+        if (chance(DROP.whet)) addGot('whet', 1);
+        if (chance(DROP.awk)) addGot('awk', 1);
+        if (info.deep && chance(DROP.deep)) addGot('deep', 1);
+        if (info.boss) { mulYen = 2; mulExp = 2; }
+    }
+    b.yen = Math.round(stageYen(info.d) * mulYen);
+    b.exp = Math.round(stageExp(info.d) * mulExp);
+    // 持ち物に入れる
+    state.yen += b.yen;
+    Object.entries(b.got).forEach(([id, n]) => addItem(id, n));
+    b.weapons.forEach((id) => newWeapon(state, id));
+    b.ups = gainExp(b.exp);
+    state.stats.stages++;
+    state.stats.rare += b.rares.length + b.weapons.length;
+    // 進み
+    if (q.kind === 'gate' && q.f > state.cleared[q.g]) {
+        state.cleared[q.g] = q.f;
+        if (q.f === FLOORS) storyOnce('out' + q.g);
+    }
+    if (q.kind === 'deep' && q.n > state.deepMax) state.deepMax = q.n;
+    // 続けて回した分のまとめ
+    if (session) {
+        session.clears++;
+        session.yen += b.yen;
+        session.exp += b.exp;
+        session.rares += b.rares.length + b.weapons.length;
+        Object.entries(b.got).forEach(([id, n]) => { session.got[id] = (session.got[id] || 0) + n; });
+        b.weapons.forEach((id) => { session.weapons[id] = (session.weapons[id] || 0) + 1; });
+    }
+    logB(`クリア  ${fmtN(b.yen)} 円  経験 ${fmtN(b.exp)}`, 'win');
+    if (!info.raid) b.raid = maybeSpawnRaid();
+    events.push({ type: 'win', q: { ...q }, rares: b.rares.slice(), weapons: b.weapons.slice(), ups: b.ups.slice(), raid: b.raid || null });
 }
-function prevDayKey() { const d = new Date(); d.setDate(d.getDate() - 1); return dayKey(d); }
-
-const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
-
-function makeDaily() {
-    const tl = totalLevel();
-    const reward = 30 + tl * 6;
-    const opened = ACTIONS.filter(isUnlocked);
-    const crafts = opened.filter((a) => a.skill !== 'gather');
-    const makeA = pick(crafts.length ? crafts.slice(-8) : opened);
-    const makeId = Object.keys(makeA.out)[0];
-    const others = SKILLS.filter((k) => k.id !== makeA.skill);
-    const xpSkill = pick(others).id;
-    const best = opened.filter((a) => a.skill === xpSkill).pop();
-    const tasks = [
-        { type: 'make', item: makeId, need: Math.max(3, Math.min(60, Math.round(150 / makeA.time))), base: state.stats.made[makeId] || 0 },
-        { type: 'xp', skill: xpSkill, need: Math.round((best ? actionXp(best) : 10) * 40), base: state.skills[xpSkill].xp },
-        { type: 'orders', need: 2 + (repRank() >= 3 ? 1 : 0), base: state.stats.ordersDone },
-    ].map((t) => ({ ...t, reward, claimed: false }));
-    return { day: dayKey(), tasks, bonus: false };
+function lose() {
+    battle.over = 'lose';
+    logB('倒れた。外へ運び出された', 'hurt big');
+    events.push({ type: 'lose' });
 }
 
-function ensureDaily() {
-    if (!state.daily || state.daily.day !== dayKey()) state.daily = makeDaily();
+// レイド
+function maybeSpawnRaid() {
+    if (state.cleared[0] < FLOORS || state.raids.length >= RAID_MAX || !chance(RAID_CHANCE)) return null;
+    return spawnRaid();
+}
+function spawnRaid(el = pick(ELEMENTS).id) {
+    const d = Math.max(4, maxD()) + rndInt(0, 3);
+    const hp = Math.round(enemyHp(d) * RAID_HP_MUL);
+    const r = { rid: ++state.raidSeq, el, d, hp, maxHp: hp, until: Date.now() + RAID_TIME * 1000 };
+    state.raids.push(r);
+    return r;
+}
+function expireRaids() {
+    const now = Date.now();
+    const fighting = battle && !battle.over && battle.q.kind === 'raid' ? battle.q.rid : null;
+    const before = state.raids.length;
+    state.raids = state.raids.filter((r) => r.until > now || r.rid === fighting);
+    return before - state.raids.length;
 }
 
-function dailyNow(t) {
-    if (t.type === 'make') return (state.stats.made[t.item] || 0) - t.base;
-    if (t.type === 'xp') return state.skills[t.skill].xp - t.base;
-    return state.stats.ordersDone - t.base;
+// ---------- 行動 ----------
+// 返り値: 動けたか
+function act(kind, id) {
+    const b = battle;
+    if (!b || b.over) return false;
+    b.lastHit = null; b.lastHurt = null;
+    if (kind === 'attack') {
+        doAttack();
+        if (b.enemy.hp <= 0) onKill();
+        else enemyTurn();
+        if (!b.over) endTurn();
+        return true;
+    }
+    if (kind === 'potion') {
+        if (b.potions <= 0 || b.php >= b.pmax) return false;
+        b.potions--;
+        const h = Math.round(b.pmax * POTION_HEAL);
+        b.php = Math.min(b.pmax, b.php + h);
+        logB(`回復薬  +${fmtN(h)}`, 'heal');
+        return true;
+    }
+    if (kind === 'abil') return useAbility(id);
+    return false;
 }
-function dailyStatus(t) {
-    const now = Math.max(0, Math.min(t.need, dailyNow(t)));
-    return { now, ready: now >= t.need };
+function abilReady(id) {
+    const b = battle;
+    return !!(b && !b.over && state.abil[id] && state.equip.includes(id) && !(b.cd[id] > 0));
 }
-
-// 続けている日数: 昨日か今日に全部終えていれば続いている
-const streakNow = () => (state.streakDay === dayKey() || state.streakDay === prevDayKey() ? state.streak : 0);
-const dailyBonusCoins = (streak) => Math.round((100 + totalLevel() * 15) * (1 + Math.min(streak, STREAK_MAX) * 0.25));
-
-function claimDaily(i) {
-    ensureDaily();
-    const t = state.daily.tasks[i];
-    if (!t || t.claimed || !dailyStatus(t).ready) return null;
-    t.claimed = true;
-    state.coins += t.reward;
-    state.stats.coinsEarned += t.reward;
-    state.rep += 1;
-    return t;
+function useAbility(id) {
+    const b = battle, a = ABIL_BY_ID[id];
+    if (!abilReady(id)) return false;
+    const lv = state.abil[id];
+    const v = a.v(lv);
+    let text = a.name;
+    if (a.kind === 'dmg' || a.kind === 'drain') {
+        const dmg = hurtEnemy(atkNow() * v * hitMul() * rnd(0.97, 1.03));
+        text += `  ${fmtN(dmg)}`;
+        if (a.kind === 'drain') { const h = Math.round(dmg * 0.3); b.php = Math.min(b.pmax, b.php + h); text += `  +${fmtN(h)}`; }
+        b.lastHit = { kind: 'abil', dmg };
+    } else if (a.kind === 'heal') {
+        const h = Math.round(b.pmax * v);
+        b.php = Math.min(b.pmax, b.php + h);
+        text += `  +${fmtN(h)}`;
+    } else if (a.kind === 'buff') {
+        b.buffs[a.key] = { v, turns: a.turns };
+    } else if (a.kind === 'debuff') {
+        b.ebuffs[a.key] = { v, turns: a.turns };
+    } else if (a.kind === 'charge') {
+        b.charge = Math.min(100, b.charge + v);
+    } else if (a.kind === 'stall') {
+        b.enemy.ct = Math.max(0, b.enemy.ct - 1);
+    }
+    b.cd[id] = abilCd(a, lv);
+    logB(text, 'abil');
+    if (b.enemy.hp <= 0) onKill();
+    return true;
 }
+function usePotion() { return act('potion'); }
 
-// 3 つとも受け取ったら、おまけを受け取れる
-function claimDailyBonus() {
-    ensureDaily();
-    const d = state.daily;
-    if (d.bonus || !d.tasks.every((t) => t.claimed)) return null;
-    d.bonus = true;
-    state.streak = state.streakDay === prevDayKey() ? state.streak + 1 : 1;
-    state.streakDay = dayKey();
-    const c = dailyBonusCoins(state.streak);
-    state.coins += c;
-    state.stats.coinsEarned += c;
-    state.rep += 2;
-    return { coins: c, streak: state.streak };
+// オートで次にすること
+function autoChoice() {
+    const b = battle;
+    const ratio = b.php / b.pmax;
+    if (b.potions > 0 && ratio < 0.35) return ['potion'];
+    const e = b.enemy;
+    for (const id of state.equip) {
+        if (!abilReady(id)) continue;
+        const a = ABIL_BY_ID[id];
+        if (a.kind === 'heal' && ratio >= 0.6) continue;
+        if ((a.key === 'guard' || a.kind === 'stall') && e.ct < e.ctMax - 1) continue;
+        if (a.key === 'cut' && e.ct < e.ctMax - 1 && ratio > 0.5) continue;
+        if (a.kind === 'buff' && b.buffs[a.key]) continue;
+        if (a.kind === 'debuff' && b.ebuffs[a.key]) continue;
+        if (a.kind === 'charge' && b.charge >= 100) continue;
+        return ['abil', id];
+    }
+    return ['attack'];
+}
+// オートで 1 回動く。終わった戦いは、続けて回す設定ならもう一度始める
+function autoStep() {
+    if (!battle) return false;
+    if (battle.over) {
+        if (battle.over === 'win' && state.repeat && battle.q.kind !== 'raid' && questOpen(battle.q)) return startQuest(battle.q, true);
+        return false;
+    }
+    const [k, id] = autoChoice();
+    return act(k, id);
 }
 
 // ---------- 目標 ----------
-
 function goalValue(g) {
-    switch (g.kind) {
-        case 'total': return totalLevel();
-        case 'skill': return skillLevel(g.skill);
-        case 'orders': return state.stats.ordersDone;
-        case 'coins': return state.stats.coinsEarned;
-        case 'actions': return state.stats.actions;
-        case 'seen': return ITEMS.filter((i) => state.seen[i.id]).length;
-        case 'mastery': return ACTIONS.filter((a) => masteryLevel(a.id) >= 5).length;
-        case 'built': return builtCount();
-        case 'festival': return state.festivals;
-        case 'streak': return state.streak;
+    switch (g.type) {
+        case 'rank': return state.rank;
+        case 'gate': return gatesCleared();
+        case 'raid': return state.stats.raids;
+        case 'deep': return state.deepMax;
+        case 'rare': return state.stats.rare;
+        case 'arms': return Object.keys(state.dex).length;
+        case 'uncap': return state.weapons.filter((w) => w.star >= STAR_MAX).length;
+        case 'kill': return state.stats.kills;
         default: return 0;
     }
 }
 const goalReady = (g) => !state.goals[g.id] && goalValue(g) >= g.n;
 const readyGoals = () => GOALS.filter(goalReady);
-
 function claimGoal(id) {
     const g = GOAL_BY_ID[id];
     if (!g || !goalReady(g)) return null;
     state.goals[id] = true;
-    state.coins += g.reward;
-    state.stats.coinsEarned += g.reward;
+    Object.entries(g.reward).forEach(([k, v]) => {
+        if (k === 'yen') state.yen += v;
+        else addItem(k, Math.max(1, Math.round(v)));
+    });
     return g;
 }
 
 // ---------- 保存 ----------
-
 function serialize() {
     state.appVersion = APP_VERSION;
     state.saveVersion = SAVE_VERSION;
     return JSON.stringify(state);
 }
-
 function saveGame() {
     if (resetting || !state) return false;
     state.lastTick = Date.now();
     return SaveStore.save(serialize());
 }
+// 同期で、どちらの記録かを見分けるための短いまとめ
+function saveSummary(raw) {
+    try {
+        const p = JSON.parse(raw);
+        if (p.saveVersion !== SAVE_VERSION) return { rank: 0, yen: 0, at: Number(p.lastTick) || 0, old: true };
+        return { rank: Math.floor(Number(p.rank) || 1), yen: Math.floor(Number(p.yen) || 0), at: Number(p.lastTick) || 0 };
+    } catch (e) { return null; }
+}
 
 const num = (v, d = 0) => (typeof v === 'number' && isFinite(v) && v >= 0 ? v : d);
+const obj = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
 
-// 読み込んだ中身を初期値と合わせ、型をそろえる
+// 読み込んだ中身を初期値と合わせ、型をそろえる。前の作りの記録は使わない
 function mergeState(p) {
     const s = makeDefault();
-    if (!p || typeof p !== 'object') return s;
-    s.coins = Math.floor(num(p.coins));
-    s.rep = Math.floor(num(p.rep));
-    SKILLS.forEach((k) => {
-        s.skills[k.id].xp = Math.floor(num(p.skills && p.skills[k.id] && p.skills[k.id].xp));
-        s.tools[k.id] = Math.min(TOOL_MAX, Math.floor(num(p.tools && p.tools[k.id])));
-    });
-    if (p.inv && typeof p.inv === 'object') Object.entries(p.inv).forEach(([id, n]) => { if (ITEM_BY_ID[id] && num(n) > 0) s.inv[id] = Math.floor(n); });
-    if (p.seen && typeof p.seen === 'object') Object.keys(p.seen).forEach((id) => { if (ITEM_BY_ID[id]) s.seen[id] = true; });
-    Object.keys(s.inv).forEach((id) => { s.seen[id] = true; });
-    if (p.current && ACTION_BY_ID[p.current.id]) s.current = { id: p.current.id, progress: num(p.current.progress) };
-    if (Array.isArray(p.orders)) s.orders = p.orders.filter((o) => o && ITEM_BY_ID[o.item] && MAKER_OF[o.item] && num(o.qty) > 0).map((o) => ({ ...o, skill: MAKER_OF[o.item].skill }));
-    s.orderTimer = num(p.orderTimer, s.orderTimer);
-    s.orderSeq = Math.floor(num(p.orderSeq));
-    s.story = Math.min(STORY.length, Math.floor(num(p.story)));
-    const obj = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
-    Object.entries(obj(p.mastery)).forEach(([id, n]) => { if (ACTION_BY_ID[id] && num(n) > 0) s.mastery[id] = Math.floor(n); });
-    Object.keys(obj(p.built)).forEach((id) => { if (BUILDING_BY_ID[id]) s.built[id] = true; });
-    Object.entries(obj(p.building)).forEach(([bid, g]) => {
-        const b = BUILDING_BY_ID[bid];
-        if (!b || s.built[bid]) return;
-        const out = {};
-        Object.entries(obj(g)).forEach(([id, n]) => { if (b.need[id] && num(n) > 0) out[id] = Math.min(b.need[id], Math.floor(n)); });
-        s.building[bid] = out;
-    });
-    s.festivals = Math.floor(num(p.festivals));
-    if (p.festival && typeof p.festival === 'object') {
-        const need = {}, given = {};
-        Object.entries(obj(p.festival.need)).forEach(([id, n]) => { if (ITEM_BY_ID[id] && num(n) > 0) need[id] = Math.floor(n); });
-        Object.entries(obj(p.festival.given)).forEach(([id, n]) => { if (need[id] && num(n) > 0) given[id] = Math.min(need[id], Math.floor(n)); });
-        if (Object.keys(need).length) s.festival = { n: Math.floor(num(p.festival.n, s.festivals + 1)), need, given, reward: Math.floor(num(p.festival.reward)) };
+    if (!p || typeof p !== 'object' || p.saveVersion !== SAVE_VERSION) return s;
+    s.rank = Math.min(RANK_MAX, Math.max(1, Math.floor(num(p.rank, 1))));
+    s.exp = Math.floor(num(p.exp));
+    s.yen = Math.floor(num(p.yen));
+    Object.entries(obj(p.inv)).forEach(([id, n]) => { if (ITEM_BY_ID[id] && num(n) > 0) s.inv[id] = Math.floor(n); });
+    if (Array.isArray(p.weapons)) {
+        const seen = new Set();
+        s.weapons = p.weapons.filter((w) => w && WEAPON_BY_ID[w.id] && Number.isInteger(w.uid) && !seen.has(w.uid) && seen.add(w.uid)).map((w) => {
+            const star = Math.min(STAR_MAX, Math.floor(num(w.star)));
+            return { uid: w.uid, id: w.id, star, lv: Math.min(STAR_MAX_LV[star], Math.max(1, Math.floor(num(w.lv, 1)))), exp: Math.floor(num(w.exp)), slv: Math.min(SLV_MAX, Math.max(1, Math.floor(num(w.slv, 1)))), lock: !!w.lock };
+        });
+        s.wseq = Math.max(Math.floor(num(p.wseq)), ...s.weapons.map((w) => w.uid), 0);
     }
-    if (p.daily && typeof p.daily === 'object' && typeof p.daily.day === 'string' && Array.isArray(p.daily.tasks)) {
-        const tasks = p.daily.tasks.filter((t) => t && (t.type === 'orders' || (t.type === 'make' && ITEM_BY_ID[t.item]) || (t.type === 'xp' && SKILL_BY_ID[t.skill])))
-            .map((t) => ({ type: t.type, item: t.item, skill: t.skill, need: Math.max(1, Math.floor(num(t.need, 1))), base: num(t.base), reward: Math.floor(num(t.reward)), claimed: !!t.claimed }));
-        if (tasks.length) s.daily = { day: p.daily.day, tasks, bonus: !!p.daily.bonus };
+    Object.keys(obj(p.dex)).forEach((id) => { if (WEAPON_BY_ID[id]) s.dex[id] = true; });
+    s.weapons.forEach((w) => { s.dex[w.id] = true; });
+    const uids = new Set(s.weapons.map((w) => w.uid));
+    if (Array.isArray(p.grids)) {
+        s.grids = s.grids.map((g0, i) => {
+            const g = obj(p.grids[i]);
+            const main = uids.has(g.main) ? g.main : null;
+            const subs = Array.isArray(g.subs) ? [...new Set(g.subs.filter((u) => uids.has(u) && u !== main))].slice(0, 9) : [];
+            return { main, subs };
+        });
     }
-    s.streak = Math.floor(num(p.streak));
-    s.streakDay = typeof p.streakDay === 'string' ? p.streakDay : '';
+    if (!s.weapons.length) { const w = newWeapon(s, STARTER_WEAPON); s.grids[0].main = w.uid; }
+    s.grids.forEach((g) => { if (g.main === null) g.main = s.weapons[0].uid; g.subs = g.subs.filter((u) => u !== g.main); });
+    s.grid = Math.min(GRID_SETS - 1, Math.floor(num(p.grid)));
+    s.abil = {};
+    Object.entries(obj(p.abil)).forEach(([id, lv]) => { if (ABIL_BY_ID[id] && num(lv) >= 1) s.abil[id] = Math.min(ABIL_MAX, Math.floor(lv)); });
+    ABILITIES.forEach((a) => { if (s.rank >= a.rank && !s.abil[a.id]) s.abil[a.id] = 1; });
+    s.equip = Array.isArray(p.equip) ? [...new Set(p.equip.filter((id) => s.abil[id]))].slice(0, abilSlots(s.rank)) : ['slash'];
+    Object.entries(obj(p.mastery)).forEach(([id, lv]) => { if (MASTERY_BY_ID[id] && num(lv) > 0) s.mastery[id] = Math.min(MASTERY_BY_ID[id].max, Math.floor(lv)); });
+    s.mpBonus = Math.floor(num(p.mpBonus));
+    if (Array.isArray(p.cleared)) s.cleared = GATES.map((g, i) => Math.min(FLOORS, Math.floor(num(p.cleared[i]))));
+    s.deepMax = Math.floor(num(p.deepMax));
+    const sel = obj(p.sel);
+    if (sel.kind === 'gate' && Number.isInteger(sel.g) && Number.isInteger(sel.f)) s.sel = { kind: 'gate', g: sel.g, f: sel.f };
+    if (sel.kind === 'deep' && Number.isInteger(sel.n)) s.sel = { kind: 'deep', n: sel.n };
+    if (Array.isArray(p.raids)) s.raids = p.raids.filter((r) => r && EL_BY_ID[r.el] && Number.isInteger(r.rid) && num(r.maxHp) > 0).slice(0, RAID_MAX)
+        .map((r) => ({ rid: r.rid, el: r.el, d: Math.floor(num(r.d)), hp: Math.min(num(r.maxHp), num(r.hp)), maxHp: num(r.maxHp), until: num(r.until) }));
+    s.raidSeq = Math.max(Math.floor(num(p.raidSeq)), ...s.raids.map((r) => r.rid), 0);
+    s.auto = !!p.auto;
+    s.repeat = !!p.repeat;
+    Object.keys(obj(p.story)).forEach((k) => { if (STORY[k]) s.story[k] = true; });
     Object.keys(obj(p.goals)).forEach((id) => { if (GOAL_BY_ID[id]) s.goals[id] = true; });
-    if (p.stats && typeof p.stats === 'object') {
-        ['ordersDone', 'coinsEarned', 'actions', 'boosts', 'playSec'].forEach((k) => { s.stats[k] = num(p.stats[k]); });
-        s.stats.started = num(p.stats.started, s.stats.started);
-        if (p.stats.made && typeof p.stats.made === 'object') Object.entries(p.stats.made).forEach(([id, n]) => { if (ITEM_BY_ID[id]) s.stats.made[id] = num(n); });
-    }
-    if (p.settings && typeof p.settings === 'object') {
-        if (['auto', 'light', 'dark'].includes(p.settings.theme)) s.settings.theme = p.settings.theme;
-        if (SKILL_BY_ID[p.settings.skillTab]) s.settings.skillTab = p.settings.skillTab;
-    }
+    const st = obj(p.stats);
+    ['kills', 'stages', 'raids', 'rare', 'playSec'].forEach((k) => { s.stats[k] = num(st[k]); });
+    s.stats.started = num(st.started, s.stats.started);
+    const set = obj(p.settings);
+    if (['auto', 'light', 'dark'].includes(set.theme)) s.settings.theme = set.theme;
     s.lastTick = num(p.lastTick, Date.now());
     s.appVersion = typeof p.appVersion === 'string' ? p.appVersion : APP_VERSION;
     return s;
 }
 
-// 読み込み。返り値: { source, awaySec, prevVersion }
+// 読み込み。返り値: { source, prevVersion, oldSave, corrupt }
 async function loadGame() {
     const r = await SaveStore.load();
     if (r.corruptRaw) SaveStore.keepCorrupt(r.corruptRaw);
-    if (!r.raw) { state = makeDefault(); return { source: r.source, awaySec: 0, corrupt: !!r.corruptRaw }; }
+    if (!r.raw) { state = makeDefault(); return { source: r.source, corrupt: !!r.corruptRaw }; }
     const p = JSON.parse(r.raw);
+    const oldSave = !p || p.saveVersion !== SAVE_VERSION;
     state = mergeState(p);
-    const prevVersion = state.appVersion;
+    const prevVersion = oldSave ? (typeof p.appVersion === 'string' ? p.appVersion : '1.0') : state.appVersion;
     if (prevVersion !== APP_VERSION) SaveStore.keepPreUpdate(r.raw);
-    const awaySec = Math.max(0, (Date.now() - state.lastTick) / 1000);
-    return { source: r.source, awaySec, prevVersion, corrupt: !!r.corruptRaw };
+    return { source: r.source, prevVersion, oldSave, corrupt: !!r.corruptRaw };
 }
 
 async function resetGame() {

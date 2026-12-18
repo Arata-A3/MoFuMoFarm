@@ -4,15 +4,15 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>MoFuMoFarm</title>
-<meta name="description" content="ふわふわの国の村で、素材を集めて紡ぎ・織り・編み・仕立てる、ひとりで遊ぶ生活スキルの作業ゲーム。">
-<meta name="theme-color" content="#f6efe3">
-<link rel="icon" href="icon.svg?v=1.2" type="image/svg+xml">
-<link rel="apple-touch-icon" href="apple-touch-icon.png?v=1.2">
-<link rel="manifest" href="manifest.webmanifest?v=1.2">
+<meta name="description" content="突然現れたダンジョンに巻き込まれ、武器を拾って鍛え、レイドに挑んで最強を目指すゲーム。">
+<meta name="theme-color" content="#1b2030">
+<link rel="icon" href="icon.svg?v=2.0" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon.png?v=2.0">
+<link rel="manifest" href="manifest.webmanifest?v=2.0">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="MoFuMoFarm">
 <meta property="og:title" content="MoFuMoFarm">
-<meta property="og:description" content="ふわふわの国の村で、素材を集めて紡ぎ・織り・編み・仕立てる、ひとりで遊ぶ生活スキルの作業ゲーム。">
+<meta property="og:description" content="突然現れたダンジョンに巻き込まれ、武器を拾って鍛え、レイドに挑んで最強を目指すゲーム。">
 <meta property="og:url" content="https://arata-a3.github.io/MoFuMoFarm/">
 <meta property="og:image" content="https://arata-a3.github.io/MoFuMoFarm/og-image.png">
 <meta property="og:image:width" content="512">
@@ -23,43 +23,46 @@
 // 選んだ明るさを描画の前に当てる（読み込み中のちらつきを防ぐ）
 try { const t = localStorage.getItem('mofumofarm_theme'); if (t === 'light' || t === 'dark') document.documentElement.setAttribute('data-theme', t); } catch (e) { }
 </script>
-<link rel="stylesheet" href="css/style.css?v=1.2">
+<link rel="stylesheet" href="css/style.css?v=2.0">
 </head>
 <body>
 <div id="app">
     <header class="top">
         <div class="brand">
-            <svg class="logo" viewBox="0 0 64 64" aria-hidden="true"><circle cx="22" cy="34" r="13" fill="#fffaf0" stroke="#c9a27a" stroke-width="2.4"/><circle cx="42" cy="34" r="13" fill="#fffaf0" stroke="#c9a27a" stroke-width="2.4"/><circle cx="32" cy="22" r="14" fill="#fffaf0" stroke="#c9a27a" stroke-width="2.4"/><circle cx="22" cy="34" r="11.6" fill="#fffaf0"/><circle cx="42" cy="34" r="11.6" fill="#fffaf0"/><circle cx="27" cy="18" r="4" fill="#fff"/><path d="M20 50l12 6 12-6" stroke="#8a6a45" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <img class="logo" src="icon.svg?v=2.0" alt="">
             <h1>MoFuMoFarm</h1>
-            <span id="appVersion" class="ver">v1.2</span>
+            <span id="appVersion" class="ver">v2.0</span>
         </div>
         <div id="topStatus" class="status"></div>
         <button id="settingsBtn" class="icon-btn" aria-label="設定"><span data-icon="gear"></span></button>
     </header>
-    <section id="work" class="work" aria-label="作業中"></section>
+    <section id="work" class="work" aria-label="戦い"></section>
     <main id="view" class="view"></main>
     <nav class="tabs" role="tablist">
-        <button data-tab="work" role="tab"><span data-icon="hand"></span><span>作業</span></button>
+        <button data-tab="explore" role="tab"><span data-icon="door"></span><span>探索</span></button>
+        <button data-tab="raid" role="tab"><span data-icon="raid"></span><span>レイド</span><b id="raidBadge" class="badge" hidden></b></button>
+        <button data-tab="grid" role="tab"><span data-icon="grid"></span><span>編成</span><i id="freeDot" class="dot" hidden></i></button>
+        <button data-tab="smith" role="tab"><span data-icon="hammer"></span><span>鍛冶</span></button>
         <button data-tab="bag" role="tab"><span data-icon="bag"></span><span>持ち物</span></button>
-        <button data-tab="orders" role="tab"><span data-icon="scroll"></span><span>依頼</span><b id="ordersBadge" class="badge" hidden></b></button>
-        <button data-tab="village" role="tab"><span data-icon="house"></span><span>村</span><i id="villageBadge" class="dot" hidden></i></button>
-        <button data-tab="tools" role="tab"><span data-icon="hammer"></span><span>道具</span><i id="toolsBadge" class="dot" hidden></i></button>
-        <button data-tab="record" role="tab"><span data-icon="flag"></span><span>目標</span><b id="goalsBadge" class="badge" hidden></b></button>
+        <button data-tab="goals" role="tab"><span data-icon="flag"></span><span>目標</span><b id="goalsBadge" class="badge" hidden></b></button>
     </nav>
 </div>
 <dialog id="itemDialog" class="dlg"></dialog>
-<dialog id="awayDialog" class="dlg"></dialog>
+<dialog id="weaponDialog" class="dlg"></dialog>
+<dialog id="pickDialog" class="dlg"></dialog>
+<dialog id="noticeDialog" class="dlg"></dialog>
+<dialog id="storyDialog" class="dlg story-dlg"></dialog>
 <dialog id="settingsDialog" class="dlg"></dialog>
 <dialog id="syncDialog" class="dlg"></dialog>
 <div id="toast" class="toast" popover="manual" role="status" aria-live="polite"></div>
 <input id="fileInput" type="file" accept=".txt,text/plain" hidden>
-<script src="js/version-history.js?v=1.2"></script>
-<script src="js/save-store.js?v=1.2"></script>
-<script src="js/data.js?v=1.2"></script>
-<script src="js/icons.js?v=1.2"></script>
-<script src="js/game.js?v=1.2"></script>
-<script src="lib/qrcode.js?v=1.2"></script>
-<script src="js/sync.js?v=1.2"></script>
-<script src="js/ui.js?v=1.2"></script>
+<script src="js/version-history.js?v=2.0"></script>
+<script src="js/save-store.js?v=2.0"></script>
+<script src="js/data.js?v=2.0"></script>
+<script src="js/icons.js?v=2.0"></script>
+<script src="js/game.js?v=2.0"></script>
+<script src="lib/qrcode.js?v=2.0"></script>
+<script src="js/sync.js?v=2.0"></script>
+<script src="js/ui.js?v=2.0"></script>
 </body>
 </html>
