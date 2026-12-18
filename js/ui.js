@@ -765,7 +765,7 @@ function openHeroPicker() {
 function renderHeroPicker() {
     const first = !registered();
     morph($('heroDialog'), `${dlgHead(first ? '探索者の登録' : '探索者証', !first)}<div class="dlg-body">
-        ${first ? `<div class="hero-say">${personArt('hayase')}<p>${state.hero ? '探索者証に名前を入れてください。' : '探索者証の写真と名前です。あなたはどれですか。'}</p></div>` : ''}
+        ${first ? `<div class="hero-say">${personArt('hayase')}<p>${state.hero ? 'ここに名前をお願いします。' : '写真を選んで、名前を書いてください。'}</p></div>` : ''}
         <div class="hero-card"><div class="hero-big">${heroPick ? `<img src="img/people/${heroPick}.webp?v=${APP_VERSION}" alt="">` : ''}</div>
             <div class="hero-id"><small>迷宮対策室 探索者証</small><b id="heroNameShow">${esc(heroNameIn || '名前')}</b><span>ランク ${HUNTER_RANKS[state.hrank]}</span></div></div>
         <label class="hero-name"><small>名前</small><input id="heroName" type="text" maxlength="${NAME_MAX}" autocomplete="nickname" enterkeyhint="done" placeholder="${NAME_MAX} 文字まで" value="${esc(heroNameIn)}"></label>

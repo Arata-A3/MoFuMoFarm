@@ -1,7 +1,7 @@
 // オフラインでも遊べるようにするサービスワーカー。
 // ページ類はネットワーク優先（ブラウザの保存分を使わずに取る）で、つながらないときだけ保存分を返す。
 importScripts('js/portraits.js');
-const CACHE = 'mofumofarm-v3.2';
+const CACHE = 'mofumofarm-v3.3';
 const FILES = [
   'js/portraits.js',
   './',
