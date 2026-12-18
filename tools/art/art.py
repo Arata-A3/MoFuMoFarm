@@ -13,11 +13,11 @@ SIZE = 192
 TOP_PAD = 0.12  # 頭の上の余白（絵の高さに対する割合）
 
 # シートごとの並び（左から右、上から下）。soft はにじむ光の絵で、背景を色で割って透かす。
-# flip は左右を裏返す絵（会話の画面で右、吹き出しの側を向くようにそろえる）
+# flip は左右を裏返す絵（前からいる人物と同じ、画像の左を向くようにそろえる）
 SHEETS = [
     {'id': 'heroes', 'cols': 3, 'rows': 3, 'names': ['h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'h7', 'h8', 'h9']},
     {'id': 'npcs', 'cols': 2, 'rows': 2, 'names': ['hayase', 'kuga', 'miyauchi', 'voice'], 'soft': ['voice']},
-    {'id': 'npcs2', 'cols': 2, 'rows': 2, 'names': ['kanamura', 'shinomiya', 'hinata', 'onodera'], 'flip': ['onodera']},
+    {'id': 'npcs2', 'cols': 2, 'rows': 2, 'names': ['kanamura', 'shinomiya', 'hinata', 'onodera'], 'flip': ['kanamura', 'shinomiya', 'hinata']},
 ]
 
 
