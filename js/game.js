@@ -1,9 +1,10 @@
 // ゲームの中身: 状態・戦い・落とし物・レイド・武器の強化・保存
 'use strict';
 
-const APP_VERSION = '2.2';
+const APP_VERSION = '2.3';
 const SAVE_VERSION = 2;
 const AUTO_MS = 600;           // オートで 1 回動くまでの間
+const AUTO_CATCHUP = 6000;     // 裏に回っていた分をまとめて動かす上限の回数
 const LOG_MAX = 40;
 
 let state = null;
@@ -22,7 +23,7 @@ function makeDefault() {
     const s = {
         saveVersion: SAVE_VERSION,
         appVersion: APP_VERSION,
-        rank: 1, exp: 0, yen: 0,
+        lv: 1, exp: 0, yen: 0, hrank: 0, slots: SLOT_MIN,
         inv: {},
         weapons: [], wseq: 0,
         dex: {},
@@ -167,7 +168,7 @@ function toggleSub(uid) {
     const g = grid();
     if (!winst(uid) || g.main === uid) return false;
     if (g.subs.includes(uid)) { g.subs = g.subs.filter((u) => u !== uid); return true; }
-    if (g.subs.length >= gridSlots(state.rank) - 1) return false;
+    if (g.subs.length >= state.slots - 1) return false;
     g.subs.push(uid);
     return true;
 }
@@ -192,8 +193,8 @@ function calcStats() {
     });
     const main = winst(grid().main);
     const bv = boardVals();
-    const atk = Math.round((baseAtk(state.rank) + atkSum) * (1 + sk.atk + bv.atk));
-    const hp = Math.round((baseHp(state.rank) + hpSum) * (1 + sk.hp + bv.hp));
+    const atk = Math.round((baseAtk(state.lv) + atkSum) * (1 + sk.atk + bv.atk));
+    const hp = Math.round((baseHp(state.lv) + hpSum) * (1 + sk.hp + bv.hp));
     return {
         el, atk, hp, sk, bv, atkSum, hpSum,
         da: Math.min(0.75, BASE_DA + sk.da + bv.da),
@@ -207,31 +208,57 @@ function calcStats() {
     };
 }
 const power = (st = calcStats()) => Math.round(st.atk * (1 + st.da + 2 * st.ta) * (1 + st.crit * 0.5) + st.hp / 4);
-// 戦力の内訳。ランク・武器・武器のスキル・盤のそれぞれを外したときとの差
+// 戦力の内訳。素の強さと、武器・武器のスキル・盤のそれぞれを外したときとの差
 function powerParts() {
     const st = calcStats();
     const total = power(st);
     const without = (patch) => power({ ...st, ...patch });
     const atkMul = 1 + st.sk.atk + st.bv.atk, hpMul = 1 + st.sk.hp + st.bv.hp;
-    const rankP = total - without({ atk: Math.round(st.atkSum * atkMul), hp: Math.round(st.hpSum * hpMul) });
-    const weaponP = total - without({ atk: Math.round(baseAtk(state.rank) * atkMul), hp: Math.round(baseHp(state.rank) * hpMul) });
-    const base = { atk: baseAtk(state.rank) + st.atkSum, hp: baseHp(state.rank) + st.hpSum };
+    const baseP = total - without({ atk: Math.round(st.atkSum * atkMul), hp: Math.round(st.hpSum * hpMul) });
+    const weaponP = total - without({ atk: Math.round(baseAtk(state.lv) * atkMul), hp: Math.round(baseHp(state.lv) * hpMul) });
+    const base = { atk: baseAtk(state.lv) + st.atkSum, hp: baseHp(state.lv) + st.hpSum };
     const skillP = total - without({ atk: Math.round(base.atk * (1 + st.bv.atk)), hp: Math.round(base.hp * (1 + st.bv.hp)), da: st.da - st.sk.da, ta: st.ta - st.sk.ta, crit: st.crit - st.sk.crit });
     const boardP = total - without({ atk: Math.round(base.atk * (1 + st.sk.atk)), hp: Math.round(base.hp * (1 + st.sk.hp)), da: st.da - st.bv.da, ta: st.ta - st.bv.ta, crit: st.crit - st.bv.crit });
-    return { total, rank: rankP, weapon: weaponP, skill: skillP, board: boardP };
+    return { total, base: baseP, weapon: weaponP, skill: skillP, board: boardP };
 }
 
-// ---------- ランク・能力・修練 ----------
+// ---------- 経験・ランク・武器の枠 ----------
 function gainExp(n) {
     const ups = [];
     state.exp += n;
-    while (state.rank < RANK_MAX && state.exp >= rankExpNeed(state.rank)) {
-        state.exp -= rankExpNeed(state.rank);
-        state.rank++;
-        ups.push(state.rank);
+    while (state.lv < LV_MAX && state.exp >= lvExpNeed(state.lv)) {
+        state.exp -= lvExpNeed(state.lv);
+        state.lv++;
+        ups.push(state.lv);
     }
-    if (state.rank >= RANK_MAX) state.exp = 0;
+    if (state.lv >= LV_MAX) state.exp = 0;
     return ups;
+}
+// 探索者ランク: 越えたゲートのうち、いちばん格の高いものの 1 つ上
+function hunterRankOf(cleared) {
+    let r = 0;
+    GATES.forEach((g, i) => { if ((cleared[i] || 0) >= FLOORS) r = Math.max(r, HUNTER_RANKS.indexOf(g.rank) + 1); });
+    return Math.min(HUNTER_RANKS.length - 1, r);
+}
+const hunterRank = () => hunterRankOf(state.cleared);
+// ランクが上がっていたら支給を受け取る。返り値: 上がったランク（なければ 0）
+function checkRankUp() {
+    const r = hunterRank();
+    if (r <= state.hrank) return 0;
+    const got = { yen: 0, whet: 0, awk: 0 };
+    for (let i = state.hrank + 1; i <= r; i++) Object.keys(got).forEach((k) => { got[k] += RANK_REWARD[i][k]; });
+    state.hrank = r;
+    state.yen += got.yen;
+    addItem('whet', got.whet);
+    addItem('awk', got.awk);
+    events.push({ type: 'rank', r, got });
+    return r;
+}
+function buySlot() {
+    if (state.slots >= SLOT_MAX || state.yen < slotCost(state.slots)) return false;
+    state.yen -= slotCost(state.slots);
+    state.slots++;
+    return true;
 }
 // 能力を持っているか。斬撃は最初から、ほかは盤で取ったもの
 const ABIL_NODE = Object.fromEntries(BOARD.filter((n) => n.abil).map((n) => [n.abil, n.key]));
@@ -255,7 +282,7 @@ function abilLvUp(id) {
 }
 // 盤の点: ランクが 1 上がるごとに 1 点、深層の欠片からも作れる
 const bpSpent = () => Object.keys(state.board).reduce((s, k) => s + (BOARD_BY_KEY[k] ? BOARD_BY_KEY[k].cost : 0), 0);
-const bpFree = () => state.rank - 1 + state.mpBonus - bpSpent();
+const bpFree = () => state.lv - 1 + state.mpBonus - bpSpent();
 const nodeOwned = (key) => key === BOARD_CENTER || !!state.board[key];
 // となりに持っているマスがあれば取れる
 const nodeReachable = (n) => [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => nodeOwned((n.x + dx) + ',' + (n.y + dy)));
@@ -448,9 +475,9 @@ function onKill() {
     const gotBefore = { ...b.got };
     if (!info.raid) {
         const g = info.gate.index;
-        if (chance(DROP.common)) addGot(matId(g, 0), rndInt(1, 2));
+        if (chance(DROP.common)) addGot(matId(g, 0), rndInt(2, 4));
         if (chance(DROP.uncommon)) addGot(matId(g, 1), 1);
-        if (chance(DROP.stone)) addGot(stoneFor(info.d), 1);
+        if (chance(DROP.stone)) addGot(stoneFor(info.d), rndInt(1, 2));
         if (e.boss && info.d >= 10 && chance(0.3)) addGot(stoneFor(info.d - 10), rndInt(1, 3));
     }
     const drops = Object.keys(b.got).filter((id) => b.got[id] > (gotBefore[id] || 0)).map((id) => ({ id, n: b.got[id] - (gotBefore[id] || 0) }));
@@ -505,6 +532,7 @@ function win() {
         state.cleared[q.g] = q.f;
         if (q.f === FLOORS) storyOnce('out' + q.g);
     }
+    b.rankUp = checkRankUp();
     if (q.kind === 'deep' && q.n > state.deepMax) state.deepMax = q.n;
     // 続けて回した分のまとめ
     if (session) {
@@ -634,7 +662,7 @@ function autoStep() {
 // ---------- 目標 ----------
 function goalValue(g) {
     switch (g.type) {
-        case 'rank': return state.rank;
+        case 'power': return power();
         case 'gate': return gatesCleared();
         case 'raid': return state.stats.raids;
         case 'deep': return state.deepMax;
@@ -674,7 +702,7 @@ function saveSummary(raw) {
     try {
         const p = JSON.parse(raw);
         if (p.saveVersion !== SAVE_VERSION) return { rank: 0, yen: 0, at: Number(p.lastTick) || 0, old: true };
-        return { rank: Math.floor(Number(p.rank) || 1), yen: Math.floor(Number(p.yen) || 0), at: Number(p.lastTick) || 0 };
+        return { rank: hunterRankOf(Array.isArray(p.cleared) ? p.cleared : []), yen: Math.floor(Number(p.yen) || 0), at: Number(p.lastTick) || 0 };
     } catch (e) { return null; }
 }
 
@@ -685,7 +713,10 @@ const obj = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
 function mergeState(p) {
     const s = makeDefault();
     if (!p || typeof p !== 'object' || p.saveVersion !== SAVE_VERSION) return s;
-    s.rank = Math.min(RANK_MAX, Math.max(1, Math.floor(num(p.rank, 1))));
+    // 前の版のランクは経験の段に変わった
+    s.lv = Math.min(LV_MAX, Math.max(1, Math.floor(num(p.lv, num(p.rank, 1)))));
+    s.slots = Math.min(SLOT_MAX, Math.max(SLOT_MIN, Math.floor(num(p.slots, Math.min(10, 3 + Math.floor(num(p.rank, 1) / 6))))));
+    s.hrank = Math.min(HUNTER_RANKS.length - 1, Math.floor(num(p.hrank)));
     s.exp = Math.floor(num(p.exp));
     s.yen = Math.floor(num(p.yen));
     Object.entries(obj(p.inv)).forEach(([id, n]) => { if (ITEM_BY_ID[id] && num(n) > 0) s.inv[id] = Math.floor(n); });
@@ -704,7 +735,7 @@ function mergeState(p) {
         s.grids = s.grids.map((g0, i) => {
             const g = obj(p.grids[i]);
             const main = uids.has(g.main) ? g.main : null;
-            const subs = Array.isArray(g.subs) ? [...new Set(g.subs.filter((u) => uids.has(u) && u !== main))].slice(0, 9) : [];
+            const subs = Array.isArray(g.subs) ? [...new Set(g.subs.filter((u) => uids.has(u) && u !== main))].slice(0, s.slots - 1) : [];
             return { main, subs };
         });
     }
@@ -717,7 +748,7 @@ function mergeState(p) {
     // 盤。前の修練は盤に変わったので、点は戻る
     Object.keys(obj(p.board)).forEach((k) => { if (BOARD_BY_KEY[k] && k !== BOARD_CENTER && p.board[k]) s.board[k] = true; });
     s.mpBonus = Math.floor(num(p.mpBonus));
-    if (Object.keys(s.board).reduce((t, k) => t + BOARD_BY_KEY[k].cost, 0) > s.rank - 1 + s.mpBonus) s.board = {};
+    if (Object.keys(s.board).reduce((t, k) => t + BOARD_BY_KEY[k].cost, 0) > s.lv - 1 + s.mpBonus) s.board = {};
     BOARD.forEach((n) => { if (n.abil && s.board[n.key] && !s.abil[n.abil]) s.abil[n.abil] = 1; });
     s.equip = Array.isArray(p.equip) ? [...new Set(p.equip.filter((id) => s.abil[id] && abilOwned(id, s.board)))].slice(0, abilSlots(s.board)) : ['slash'];
     if (!s.equip.length) s.equip = ['slash'];

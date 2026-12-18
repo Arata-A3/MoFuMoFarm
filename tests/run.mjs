@@ -109,7 +109,7 @@ const tests = [];
 const test = (name, fn) => tests.push({ name, fn });
 const TABS = ['explore', 'raid', 'grid', 'board', 'smith', 'bag', 'goals'];
 // すぐ勝てるように強くする
-const STRONG = `state.rank = 60; state.mpBonus = 0; calcStats; const w0 = winst(grid().main); w0.lv = 20;`;
+const STRONG = `state.lv = 60; state.mpBonus = 0; calcStats; const w0 = winst(grid().main); w0.lv = 20;`;
 const winOnce = `
     let guard = 0;
     while (battle && !battle.over && guard++ < 400) act('attack');
@@ -124,8 +124,12 @@ test('起動: エラーなく開き、版の表示と読み込みの ?v= がそ�
         const j = await (await fetch('version.json')).json();
         eq(j.version, APP_VERSION, 'version.json');
         eq(document.title, 'モフモファーム', 'タイトル');
+        await until(() => $('storyDialog').open);
+        ok(!$('heroDialog').open, '最初の話が先');
+        while ($('storyDialog').open) $('storyDialog').querySelector('[data-act=storynext]').click();
+        ok(state.story.start, '最初の物語');
         await until(() => $('heroDialog').open);
-        ok(!$('storyDialog').open, '主人公を先に選ぶ');
+        ok($('heroDialog').textContent.includes('探索者の登録'), '登録の画面');
         ok(HEROES().length >= 9, '主人公の絵');
         $('heroDialog').dispatchEvent(new Event('cancel', { cancelable: true }));
         ok($('heroDialog').open, '最初は閉じられない');
@@ -134,7 +138,7 @@ test('起動: エラーなく開き、版の表示と読み込みの ?v= がそ�
         eq(state.hero, 'h3', '選んだ主人公');
         ok(!$('heroDialog').open, '閉じる');
         await until(() => $('storyDialog').open);
-        ok(state.story.start, '最初の物語');
+        ok(state.story.reg, '登録のあとの話');
         while ($('storyDialog').open) $('storyDialog').querySelector('[data-act=storynext]').click();
         ok(document.querySelector('.gate [data-act=gate]'), 'ゲートが出ている');
     `);
@@ -202,20 +206,17 @@ test('戦い: 奥義・能力・回復薬・敵の大技が動く', async () => 
     `);
 });
 
-test('オート: 見ている間だけ動き、勝ったら止まる。裏に回った分はまとめて進まない', async () => {
+test('オート: 勝ったら止まり、裏に回っても動き、離れていた分はまとめて進む', async () => {
     await open();
     await run(`
         ${STRONG}
+        Object.keys(STORY).forEach(k => { state.story[k] = true; }); pendingStory.length = 0; if ($('storyDialog').open) $('storyDialog').close();
         state.auto = true;
         startFrom({ kind: 'gate', g: 0, f: 1 });
+        ok(!('repeat' in state), '周回は無い');
         autoAt = Date.now() - 60000;
         tick();
-        ok(!battle.over || battle.turn <= 1, '止まっていた分はまとめて進まない: ' + battle.turn);
-        ok(!('repeat' in state), '周回は無い');
-        Object.keys(STORY).forEach(k => { state.story[k] = true; }); pendingStory.length = 0; if ($('storyDialog').open) $('storyDialog').close();
-        ok(!document.hidden && !anyDialogOpen(), '見ている: ' + document.hidden + ' ' + [...document.querySelectorAll('dialog[open]')].map(d => d.id));
-        await until(() => battle.over, 8000);
-        eq(battle.over, 'win', 'オートで勝つ');
+        eq(battle.over, 'win', '離れていた分がまとめて進んで勝つ');
         const s = state.stats.stages;
         await sleep(AUTO_MS * 4);
         eq(state.stats.stages, s, '勝ったら止まる');
@@ -223,9 +224,32 @@ test('オート: 見ている間だけ動き、勝ったら止まる。裏に回
         const t = battle.turn;
         Object.defineProperty(document, 'hidden', { value: true, configurable: true });
         await sleep(AUTO_MS * 4);
-        eq(battle.turn, t, '裏に回ると止まる');
+        ok(battle.turn > t || battle.over, '裏に回っても動く');
         delete document.hidden;
+        battle.enemy.hp = battle.enemy.maxHp = 1e15; battle.php = battle.pmax = 1e15;
+        $('settingsBtn').click(); const t2 = battle.turn;
+        await sleep(AUTO_MS * 3);
+        eq(battle.turn, t2, '画面を開いている間は止まる');
+        $('settingsDialog').close();
         document.querySelector('[data-act=auto]').click(); ok(!state.auto, 'オートを切る');
+    `);
+});
+
+test('探索者ランク: 5 階を越えると上がって支給があり、二度はもらえない', async () => {
+    await open();
+    await run(`
+        eq(hunterRank(), 0, '最初は E');
+        ok(document.querySelector('#topStatus .hrank').textContent.includes('E'), '上の帯');
+        const y = state.yen, w = have('whet');
+        state.cleared[0] = FLOORS;
+        eq(checkRankUp(), 1, 'D に上がる');
+        eq(state.yen, y + RANK_REWARD[1].yen, '支給の円'); eq(have('whet'), w + RANK_REWARD[1].whet, '支給の砥石');
+        eq(checkRankUp(), 0, '二度はない');
+        GATES.forEach((g, i) => { state.cleared[i] = FLOORS; });
+        eq(checkRankUp(), HUNTER_RANKS.length - 1, '最後まで'); eq(HUNTER_RANKS[state.hrank], 'SS', 'SS');
+        const old = JSON.parse(serialize()); delete old.lv; delete old.slots; delete old.hrank; old.rank = 40;
+        const m = mergeState(old);
+        eq(m.lv, 40, '前のランクは経験の段に'); eq(m.slots, 9, '前の枠は引き継ぐ');
     `);
 });
 
@@ -297,30 +321,33 @@ test('武器: 魔石で上げ、上限解放とスキル上げができ、鍵を
     `);
 });
 
-test('編成: メインとサブを選ぶと強さが変わり、枠はランクで増える', async () => {
+test('編成: メインとサブを選ぶと強さが変わり、枠は円で増える', async () => {
     await open();
     await run(`
         const p0 = power(calcStats());
         const a = newWeapon(state, 'pipe');
-        eq(gridSlots(1), 3, '最初の枠');
+        eq(state.slots, SLOT_MIN, '最初の枠');
         selectTab('grid');
         document.querySelector('[data-act=slotsub]:not([data-id^="1"])').click();
         ok($('pickDialog').open, '選ぶ画面');
         $('pickDialog').querySelector('[data-act=wpick][data-id="' + a.uid + '"]').click();
         ok(grid().subs.includes(a.uid), 'サブに入る');
         ok(power(calcStats()) > p0, '強くなる');
-        state.rank = 60; ok(gridSlots(60) === 10, 'ランク 60 で 10 枠');
+        state.yen = slotCost(SLOT_MIN) - 1; renderAll(); ok(document.querySelector('[data-act=buyslot]').disabled, '足りないと押せない');
+        state.yen = slotCost(SLOT_MIN); renderAll(); document.querySelector('[data-act=buyslot]').click();
+        eq(state.slots, SLOT_MIN + 1, '枠が増える'); eq(state.yen, 0, '円が減る');
+        state.slots = SLOT_MAX; renderAll(); ok(!document.querySelector('[data-act=buyslot]'), '上限で消える');
         document.querySelector('[data-act=gridset][data-id="1"]').click();
         eq(state.grid, 1, '編成 2');
     `);
 });
 
-test('ランク・能力の盤: 経験で点が増え、となりのマスから好きな順に取れる', async () => {
+test('経験・能力の盤: 経験で点が増え、となりのマスから好きな順に取れる', async () => {
     await open();
     await run(`
         const ups = gainExp(1e6);
-        ok(state.rank > 10, 'ランク: ' + state.rank);
-        eq(bpFree(), state.rank - 1, '点');
+        ok(state.lv > 10, '段: ' + state.lv);
+        eq(bpFree(), state.lv - 1, '点');
         ok(!nodeCanTake('1,3'), '離れたマスは取れない');
         selectTab('board');
         ok(document.querySelector('.node[data-id="3,3"].own'), '真ん中は持っている');
@@ -339,10 +366,10 @@ test('ランク・能力の盤: 経験で点が増え、となりのマスから
         document.querySelector('[data-act=abilup][data-id=focus]').click(); eq(state.abil.focus, 2, '能力のレベル');
         window.confirm = () => true;
         document.querySelector('[data-act=breset]').click();
-        ok(calcStats().atk < a0, '振り直し'); eq(bpFree(), state.rank - 1, '点が戻る');
+        ok(calcStats().atk < a0, '振り直し'); eq(bpFree(), state.lv - 1, '点が戻る');
         ok(!state.equip.includes('focus'), '盤から外れた能力は外れる');
         give('deep', DEEP_PER_POINT); renderAll();
-        document.querySelector('[data-act=deepconv]').click(); eq(bpFree(), state.rank, '結晶を点に');
+        document.querySelector('[data-act=deepconv]').click(); eq(bpFree(), state.lv, '結晶を点に');
     `);
 });
 
@@ -356,11 +383,11 @@ test('鍛冶と目標: 素材で武器を作り、目標の報酬を受け取れ
         const n0 = state.weapons.length;
         document.querySelector('[data-act=craft][data-id=' + w.id + ']').click();
         eq(state.weapons.length, n0 + 1, '作った');
-        state.rank = 5; selectTab('goals');
+        state.lv = 100; selectTab('goals');
         const y = state.yen;
-        document.querySelector('[data-act=goal][data-id=rank5]').click();
-        ok(state.goals.rank5 && state.yen > y, '受け取った');
-        ok(!claimGoal('rank5'), '二度は受け取れない');
+        document.querySelector('[data-act=goal][data-id=power500]').click();
+        ok(state.goals.power500 && state.yen > y, '受け取った');
+        ok(!claimGoal('power500'), '二度は受け取れない');
     `);
 });
 
@@ -368,7 +395,7 @@ test('前の作りの記録: 最初からになり、お知らせが出て、元
     const old = JSON.stringify({ saveVersion: 1, appVersion: '1.2', coins: 999, skills: { gather: { xp: 10 } }, lastTick: Date.now() });
     await open({ preset: `localStorage.setItem('mofumofarm_save', ${JSON.stringify(old)});`, keepStory: true });
     await run(`
-        eq(state.rank, 1, '最初から'); eq(state.saveVersion, SAVE_VERSION, '新しい形');
+        eq(state.lv, 1, '最初から'); eq(state.saveVersion, SAVE_VERSION, '新しい形');
         ok($('noticeDialog').open, 'お知らせ');
         ok((localStorage.getItem('mofumofarm_save_preupdate') || '').includes('999'), '更新前の記録');
         $('noticeDialog').querySelector('[data-act=close]').click();
@@ -519,7 +546,7 @@ test('ダイアログ: 開いた直後の背景のタップでは閉じない', 
 
 test('保存: 開き直しても続きから、主が壊れたら予備から戻る', async () => {
     await open();
-    await run(`give('g0c', 7); state.yen = 123; const w = newWeapon(state, 'pipe'); w.lv = 9; state.rank = 5; takeNode('3,2'); state.hero = 'h4'; spawnRaid('fire'); saveGame(); await sleep(200);`);
+    await run(`give('g0c', 7); state.yen = 123; const w = newWeapon(state, 'pipe'); w.lv = 9; state.lv = 5; takeNode('3,2'); state.hero = 'h4'; spawnRaid('fire'); saveGame(); await sleep(200);`);
     await open({ fresh: false });
     await run(`eq(have('g0c'), 7, '素材'); eq(state.yen, 123, '円'); ok(state.weapons.some(w => w.lv === 9), '武器'); ok(state.board['3,2'], '盤'); eq(state.hero, 'h4', '主人公'); eq(state.raids.length, 1, 'レイド');`);
     await run(`localStorage.setItem('mofumofarm_save', '{壊れた'); resetting = true;`);
@@ -549,7 +576,7 @@ test('保存: 最初からやり直すと予備まで消える', async () => {
     await open();
     await run(`give('g0c', 5); saveGame(); await sleep(200); await resetGame();`);
     await open({ fresh: false });
-    await run(`eq(have('g0c'), 0, '消えた'); eq(state.rank, 1, '最初から');`);
+    await run(`eq(have('g0c'), 0, '消えた'); eq(state.lv, 1, '最初から');`);
 });
 
 test('明るさ: 選ぶと当たり、開き直しても同じ', async () => {
@@ -560,7 +587,7 @@ test('明るさ: 選ぶと当たり、開き直しても同じ', async () => {
 });
 
 const FILL = `
-    state.rank = 48; state.exp = 100; state.yen = 123456789; ['2,3', '1,3', '3,2', '3,4', '4,3', '2,2'].forEach(takeNode); state.equip = ['slash', 'focus'];
+    state.lv = 48; state.exp = 100; state.yen = 123456789; ['2,3', '1,3', '3,2', '3,4', '4,3', '2,2'].forEach(takeNode); state.equip = ['slash', 'focus'];
     for (let g = 0; g < 4; g++) state.cleared[g] = FLOORS; state.cleared[4] = 2;
     ['g0c','g0u','g0r','g1c','g2b','ms1','ms2','ms3','whet','awk','frag_fire','core_water'].forEach((id, i) => give(id, 3 + i * 37));
     ['pipe','g0_d','g1_d','g2_b','g3_c','r_fire','f_light'].forEach(id => { if (WEAPON_BY_ID[id]) newWeapon(state, id); });
@@ -568,7 +595,7 @@ const FILL = `
     state.weapons[1].lv = 33; state.weapons[1].star = 2; state.weapons[1].lock = true;
     grid().subs = state.weapons.slice(1, 6).map(w => w.uid);
     spawnRaid('fire'); spawnRaid('dark'); state.raids[0].hp = state.raids[0].maxHp * 0.4;
-    state.goals.rank5 = true; Object.keys(STORY).forEach(k => { state.story[k] = true; });
+    state.goals.power500 = true; Object.keys(STORY).forEach(k => { state.story[k] = true; });
     renderAll();`;
 for (const [w, h] of [[320, 640], [360, 640], [390, 844], [844, 390], [1366, 768]]) {
     test(`見た目: 幅 ${w}×${h} で横にはみ出さず、タブを替えても枠が動かない`, async () => {
@@ -645,6 +672,44 @@ if (process.env.SHOTS) {
                 await run(`$('heroDialog').close(); state.hero = 'h1';`);
             }
         }
+    });
+}
+
+
+// 環境変数 SIM を付けると、自動で遊ぶ人の進み方を測る（釣り合いを見る用）
+if (process.env.SIM) {
+    test('進み方', async () => {
+        await open();
+        return await run(`
+            Object.keys(STORY).forEach(k => { state.story[k] = true; });
+            const slotsNow = () => state.slots;
+            const manage = () => {
+                const ws = state.weapons.slice().sort((a, b) => wAtk(b) + wHp(b) / 4 - wAtk(a) - wHp(a) / 4);
+                const g = grid(); g.main = ws[0].uid; g.subs = ws.slice(1, slotsNow()).map(w => w.uid);
+                if (typeof buySlot === 'function') buySlot();
+                for (const w of gridWeapons()) { for (const ms of MS_IDS) feedStones(w.uid, ms, 9999); uncapWeapon(w.uid); }
+                CRAFTABLE.forEach(w => { if (w.how === 'craft' && !state.weapons.some(o => o.id === w.id)) craftWeapon(w.id); });
+                for (;;) { const c = BOARD.filter(n => nodeCanTake(n.key)).sort((a, b) => a.cost - b.cost)[0]; if (!c || !takeNode(c.key)) break; }
+            };
+            const next = () => { let b = null; state.cleared.forEach((c, g) => { if (c < FLOORS) { const d = gateD(g, c + 1); if (!b || d < b.d) b = { kind: 'gate', g, f: c + 1, d }; } }); return b; };
+            const farm = () => { let b = null; state.cleared.forEach((c, g) => { if (c > 0) { const d = gateD(g, c); if (!b || d > b.d) b = { kind: 'gate', g, f: c, d }; } }); return b; };
+            let fails = 0, turns = 0, loses = 0; const out = [];
+            const marks = [25, 50, 100, 200, 400, 800, 1600];
+            for (let i = 1; i <= 1600; i++) {
+                manage();
+                const q = (fails >= 2 && farm()) || next();
+                if (!q) break;
+                startQuest(q);
+                let guard = 0;
+                while (battle && !battle.over && guard++ < 400) autoStep();
+                turns += battle.turn;
+                if (battle.over === 'win') { if (q === next() || fails < 2) fails = 0; else fails = Math.max(0, fails - 1); } else { fails++; loses++; }
+                if (fails >= 2 && q !== next()) fails = battle.over === 'win' ? 1 : 2;
+                closeBattle(); events.length = 0; pendingStory.length = 0;
+                if (marks.includes(i)) out.push(i + '回 ' + Math.round(turns * AUTO_MS / 60000) + '分 踏破' + gatesCleared() + ' 最深' + maxD() + ' 段' + (state.lv || state.rank) + ' 戦力' + power() + ' 円' + state.yen + ' 負' + loses + (typeof hunterRank === 'function' ? ' ランク' + HUNTER_RANKS[hunterRank()] : ''));
+            }
+            return out.join(' | ');
+        `);
     });
 }
 

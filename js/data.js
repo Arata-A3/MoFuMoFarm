@@ -37,10 +37,10 @@ const W_RARITY = {
 
 // ---------- 敵の強さ ----------
 // d は難しさの段（ゲート g の f 階は g*5+f-1、深層 n 階は 55+n-1）
-const enemyHp = (d) => Math.round(100 * Math.pow(1.15, d));
-const enemyAtk = (d) => Math.round(15 * Math.pow(1.1, d));
-const stageYen = (d) => Math.round(25 * Math.pow(1.15, d));
-const stageExp = (d) => Math.round(20 * Math.pow(1.15, d));
+const enemyHp = (d) => Math.round(160 * Math.pow(1.15, d));
+const enemyAtk = (d) => Math.round(21 * Math.pow(1.1, d));
+const stageYen = (d) => Math.round(125 * Math.pow(1.15, d));
+const stageExp = (d) => Math.round(50 * Math.pow(1.15, d));
 const FLOORS = 5;
 const WAVES = 3;
 const DEEP_START = 55;
@@ -82,16 +82,16 @@ const matId = (g, k) => `${GATES[g].id}${MAT_SUFFIX[k]}`;
 
 // ---------- 落とす確率 ----------
 const DROP = {
-    common: 0.55,    // 敵 1 体ごと: ふつうの素材
-    uncommon: 0.15,  // 敵 1 体ごと: 良品の素材
-    stone: 0.5,      // 敵 1 体ごと: 魔石
-    rare: 0.04,      // クエストごと: レアの素材
-    bossRare: 0.015, // 5 階を越えたとき: 超レアの素材
-    weapon: 0.03,    // クエストごと: 道中の武器
-    bossWeapon: 0.08,// 5 階を越えたとき: 主の武器
-    whet: 0.012,     // クエストごと: 砥石
-    awk: 0.012,      // クエストごと: 覚醒の欠片
-    deep: 0.12,      // 深層のクエストごと: 深層の結晶
+    common: 1,       // 敵 1 体ごと: ふつうの素材
+    uncommon: 0.4,   // 敵 1 体ごと: 良品の素材
+    stone: 1,        // 敵 1 体ごと: 魔石
+    rare: 0.15,      // クエストごと: レアの素材
+    bossRare: 0.06,  // 5 階を越えたとき: 超レアの素材
+    weapon: 0.08,    // クエストごと: 道中の武器
+    bossWeapon: 0.2, // 5 階を越えたとき: 主の武器
+    whet: 0.05,      // クエストごと: 砥石
+    awk: 0.05,       // クエストごと: 覚醒の欠片
+    deep: 0.35,      // 深層のクエストごと: 深層の結晶
 };
 
 // ---------- レイド ----------
@@ -265,17 +265,31 @@ function craftCost(w) {
 const CRAFTABLE = WEAPONS.filter((w) => w.how === 'craft' || w.how === 'final');
 
 // ---------- 主人公 ----------
-const baseAtk = (rank) => 40 + 4 * (rank - 1);
-const baseHp = (rank) => 300 + 25 * (rank - 1);
+// 素の強さ。戦って経験を積むと上がる
+const baseAtk = (lv) => 60 + 3.5 * (lv - 1);
+const baseHp = (lv) => 420 + 22 * (lv - 1);
 const BASE_DA = 0.07;
 const BASE_TA = 0.03;
 const BASE_CRIT = 0.05;
 const CRIT_MUL = 1.5;
 const OUGI_MUL = 4.5;
 const CHARGE_GAIN = [10, 22, 37]; // 一回・二回・三回攻撃で溜まる奥義ゲージ
-const RANK_MAX = 300;
-const rankExpNeed = (r) => Math.round(20 * Math.pow(r, 1.8));
-const gridSlots = (rank) => Math.min(10, 3 + Math.floor(rank / 6));
+// 経験の段。1 段上がるごとに能力の盤の点が 1 つ増える
+const LV_MAX = 300;
+const lvExpNeed = (r) => Math.round(20 * Math.pow(r, 1.8));
+// 武器の枠。円で増やす
+const SLOT_MIN = 3;
+const SLOT_MAX = 10;
+const slotCost = (n) => Math.round(3000 * Math.pow(4, n - SLOT_MIN));
+// 探索者ランク。越えたゲートの格で決まる。上がると支給がある
+const HUNTER_RANKS = ['E', 'D', 'C', 'B', 'A', 'S', 'SS'];
+const RANK_REWARD = [null,
+    { yen: 30000, whet: 2, awk: 2 },
+    { yen: 200000, whet: 4, awk: 4 },
+    { yen: 1000000, whet: 6, awk: 6 },
+    { yen: 5000000, whet: 10, awk: 10 },
+    { yen: 20000000, whet: 15, awk: 15 },
+    { yen: 80000000, whet: 25, awk: 25 }];
 const ABIL_SLOTS = 2;
 const POTIONS = 2;
 const POTION_HEAL = 0.4;
@@ -353,7 +367,7 @@ const PEOPLE = {
     miyauchi: { name: '宮内', role: '買取屋', hair: '#9aa0a6', coat: '#5a6b4a' },
     voice: { name: '声', unknown: true },
 };
-// 'start' 最初、'in{g}' ゲートに初めて入る、'out{g}' 5 階を越えた、'raid' 初めてのレイド
+// 'start' 最初、'reg' 登録のあと、'in{g}' ゲートに初めて入る、'out{g}' 5 階を越えた、'raid' 初めてのレイド
 const STORY = {
     start: [
         ['me', '帰り道、駅前の地下道に入ったとたん、足もとが崩れた。'],
@@ -361,13 +375,18 @@ const STORY = {
         ['me', '目の前には泥の塊。手もとには、なぜか鉄パイプ。'],
         ['hayase', '迷宮対策室の早瀬です。生きていたんですね。'],
         ['hayase', 'ゲートの中では、外の武器が効きません。中で拾った物と、あなたの能力だけが頼りです。'],
+        ['hayase', '中に入るには、探索者の登録が要ります。探索者証の写真を選んでください。'],
+    ],
+    reg: [
+        ['hayase', '登録しました。ランクは E からです。'],
+        ['hayase', 'ランクは、越えたゲートの格で決まります。強い人ほど、上のランクに認められる。それだけです。'],
         ['hayase', '街のあちこちにゲートが開いています。どこから入るかは、あなたに任せます。'],
     ],
     in0: [
         ['me', '駅前の地下道。すべてはここから始まった。'],
     ],
     out0: [
-        ['hayase', '本当に倒すなんて。あなたを探索者として登録します。'],
+        ['hayase', '本当に倒すなんて。ランクの見直しを申請しておきます。'],
         ['miyauchi', '素材は買い取るよ。命を張った分くらいは払うさ。'],
         ['miyauchi', '拾った素材は鍛冶に回せば武器になる。上限を超えて鍛えることもできるよ。'],
     ],
@@ -400,7 +419,7 @@ const STORY = {
 
 // ---------- 目標 ----------
 const GOALS = [];
-[5, 10, 20, 30, 50, 75, 100, 150, 200, 300].forEach((n) => GOALS.push({ id: 'rank' + n, title: `ランク ${n}`, type: 'rank', n, reward: { yen: Math.round(200 * Math.pow(n, 1.6)), awk: Math.ceil(n / 10) } }));
+[500, 1000, 3000, 10000, 30000, 100000, 300000].forEach((n, i) => GOALS.push({ id: 'power' + n, title: `戦力 ${n.toLocaleString('ja-JP')}`, type: 'power', n, reward: { yen: Math.round(5000 * Math.pow(4, i)), awk: 2 + i * 2 } }));
 GATES.forEach((g, i) => GOALS.push({ id: 'gate' + i, title: `${g.name}を越える`, type: 'gate', n: i + 1, reward: { yen: Math.round(300 * Math.pow(1.6, i)), whet: 1 + Math.floor(i / 2) } }));
 [1, 5, 20, 50, 100, 300].forEach((n) => GOALS.push({ id: 'raid' + n, title: `レイドを ${n} 回倒す`, type: 'raid', n, reward: { yen: 500 * n, whet: Math.ceil(n / 5) } }));
 [10, 25, 50, 100].forEach((n) => GOALS.push({ id: 'deep' + n, title: `深層 ${n} 階`, type: 'deep', n, reward: { deep: n, awk: n / 5 } }));
