@@ -116,7 +116,7 @@ function weaponTile(inst, act = 'weapon', extra = '') {
 
 // ---------- 上の帯 ----------
 function renderTop() {
-    morph($('topStatus'), `<span class="rank-box"><small>${esc(state.name || '探索者')}</small><b class="hrank r${state.hrank}">ランク ${HUNTER_RANKS[state.hrank]}</b></span>${yen(state.yen)}`);
+    morph($('topStatus'), `<span class="rank-box"><small>${esc(state.name || '探索者')}</small><b class="hrank r${state.hrank}">ランク ${HUNTER_RANKS[state.hrank]}${hunterRank() !== state.hrank ? `<i class="fame">噂 ${HUNTER_RANKS[hunterRank()]}</i>` : ''}</b></span>${yen(state.yen)}`);
 }
 
 // ---------- 戦い ----------
@@ -194,12 +194,12 @@ function battleFull() {
     return `<div class="bt" data-key="bt">
         <div class="bt-head">
             <button class="icon-btn" data-act="shrink" aria-label="小さくする">${icon('back')}</button>
-            <div class="bt-title"><b>${esc(b.info.name)}</b><small>${b.waves > 1 ? `${b.wave + 1}/${b.waves} 戦目・` : ''}${b.turn} ターン</small></div>
+            <div class="bt-title"><b>${esc(b.info.name)}</b><small>${b.waves > 1 ? `${b.wave + 1}/${b.waves} 戦目・` : ''}${b.turn}${b.info.exam ? `/${b.info.exam.turns}` : ''} ターン</small></div>
             ${b.over ? '' : `<button class="btn ghost sm" data-act="retreat">${icon('exit')}<span>撤退</span></button>`}
         </div>
         <div class="stage-area ${quake ? 'quake' : ''}" data-key="${quake ? 'sq' + last : 'st'}">
             <div class="enemy ${e.boss ? 'boss' : ''}">
-                <div class="enemy-info">${elMark(e.el)}<b>${esc(e.name)}</b>${e.boss ? `<span class="tag boss">${e.raid ? 'レイド' : '主'}</span>` : ''}${adv}</div>
+                <div class="enemy-info">${elMark(e.el)}<b>${esc(e.name)}</b>${e.boss ? `<span class="tag boss">${e.raid ? 'レイド' : e.exam ? '試験' : '主'}</span>` : ''}${adv}</div>
                 <div class="ehp">${bar(e.hp / e.maxHp, 'enemy-hp huge')}<span>${Math.ceil(e.hp / e.maxHp * 100)}%</span></div>
                 <div class="enemy-sub"><span>${fmt(e.hp)} / ${fmt(e.maxHp)}</span>${ctPips(e)}</div>
                 <div class="buffs">${buffChips(b.ebuffs, true)}</div>
@@ -224,7 +224,14 @@ function resultPanel() {
     const b = battle;
     const q = b.q;
     let body = '';
-    if (b.over === 'win') {
+    if (b.info.exam) {
+        const r = b.q.r;
+        if (b.over === 'win') {
+            const g = RANK_REWARD[r];
+            body = `<div class="result win"><h3>合格</h3><p class="good">公認ランク ${HUNTER_RANKS[r]} に認定</p><p><span>昇格の支給</span>${yen(g.yen)}<span>${esc(ITEM_BY_ID.whet.name)} ${g.whet}・${esc(ITEM_BY_ID.awk.name)} ${g.awk}</span></p></div>`;
+        } else if (b.over === 'lose') body = `<div class="result lose"><h3>不合格</h3><p>${esc(b.examFail || '')}。治療費はかかりません。</p><p class="muted">何度でも受けられます。武器を鍛えてから挑んでください。</p></div>`;
+        else body = `<div class="result"><h3>棄権</h3></div>`;
+    } else if (b.over === 'win') {
         const got = Object.entries(b.got).sort((x, y) => ITEM_BY_ID[y[0]].rarity - ITEM_BY_ID[x[0]].rarity);
         body = `<div class="result win"><h3>クリア</h3>
             <p>${q.kind === 'raid' ? '<span>依頼料</span>' : ''}${yen(b.yen)}<span>経験 ${fmt(b.exp)}</span></p>
@@ -232,7 +239,8 @@ function resultPanel() {
             ${b.weapons.length ? `<div class="uses">${b.weapons.map((id) => `<span class="chip rare-hit">${weaponArt(id, 'sm')}<span>${esc(WEAPON_BY_ID[id].name)}</span>${rarTag(WEAPON_BY_ID[id].rar)}</span>`).join('')}</div>` : ''}
             <div class="uses">${got.map(([id, n]) => itemChip(id, n)).join('') || '<span class="muted">素材はなし</span>'}</div>
             ${b.ups.length ? `<p class="good">素質 +${b.ups.length}</p>` : ''}
-            ${b.rankUp ? `<p class="good">探索者ランク ${HUNTER_RANKS[b.rankUp]} に認定</p>` : ''}
+            ${b.offer ? `<p class="good">${esc(CLIENTS[b.offer.who])}の指名を果たした  依頼料 ${fmt(b.offer.yen)} 円</p>` : ''}
+            ${b.newOffer ? `<p class="raid-note">${icon('flag')}<span>${esc(CLIENTS[b.newOffer.who])}から指名の依頼</span></p>` : ''}
             ${b.raid ? `<p class="raid-note">${icon('raid')}<span>緊急討伐の依頼 ${esc(RAIDS[b.raid.el].name)}</span></p>` : ''}
         </div>`;
     } else if (b.over === 'lose') {
@@ -249,7 +257,8 @@ function resultPanel() {
 // ---------- 探索 ----------
 // 出発の準備。対策室の支給と、薬局で買って持ち込む回復薬
 function prepCard(st) {
-    const btn = (n) => `<button class="btn sm" data-act="buymed" data-n="${n}" ${state.yen >= MED_PRICE * n && state.meds + n <= MED_MAX ? '' : 'disabled'}>${n} 本 ${yen(MED_PRICE * n)}</button>`;
+    const p = medPrice();
+    const btn = (n) => `<button class="btn sm" data-act="buymed" data-n="${n}" ${state.yen >= p * n && state.meds + n <= MED_MAX ? '' : 'disabled'}>${n} 本 ${yen(p * n)}</button>`;
     return `<div class="card prep"><h3>${icon('potion')}<span>出発の準備</span></h3>
         <p class="muted">回復薬は出発のたびに対策室から ${st.potions} 本支給されます。使い切ったら、薬局で買った分を 1 回に ${MED_CARRY} 本まで使えます。</p>
         <div class="prep-row"><span>薬局の回復薬 <b>${fmt(state.meds)}</b> 本</span><div class="btn-row">${btn(1)}${btn(5)}</div></div>
@@ -258,9 +267,23 @@ function prepCard(st) {
         ${state.debt ? `<p class="bad">治療費のツケ ${yen(state.debt)}。次に稼いだ円から引かれます。</p>` : ''}
         ${injuryNow() > 0 ? `<p class="bad">けがで体力 -${Math.round(injuryNow() * 100)}%・治るまで ${fmtDur(injuryLeftSec())}</p>` : ''}</div>`;
 }
+// 迷宮対策室。公認ランクと噂のランク、街の人の声、昇格試験
+const examRec = (r) => Math.round(recPower(examD(r)) * (EXAMS[r].kind === 'bag' ? 1 : 1.5));
+function officeCard(st) {
+    const f = hunterRank(), o = state.hrank, r = nextExam();
+    const [who, text] = talkLine(f, o);
+    const perks = [`買取 +${Math.round(FAME_SELL * f * 100)}%`, `薬局 -${Math.round(FAME_MED * f * 100)}%`, `緊急討伐の依頼料 +${Math.round(RANK_FEE * o * 100)}%`];
+    const x = r ? EXAMS[r] : null;
+    return `<div class="card office"><h3>${icon('flag')}<span>迷宮対策室</span></h3>
+        <div class="rank-pair"><div><small>公認ランク</small><b class="hrank r${o}">${HUNTER_RANKS[o]}</b></div><div><small>世間の噂</small><b class="hrank r${f}">${HUNTER_RANKS[f]}</b></div></div>
+        <div class="talk">${personArt(who)}<p><small>${esc(PEOPLE[who].name)}・${esc(PEOPLE[who].role)}</small>${esc(text.replaceAll('{name}', heroName()))}</p></div>
+        <p class="muted">${perks.join('・')}${f >= 1 ? '・指名の依頼が届く' : ''}</p>
+        ${x ? `<div class="prep-row"><span>昇格試験 <b>${HUNTER_RANKS[r]}</b> ランク・${esc(x.name)} <small class="rec ${tone(power(st), examRec(r))}">目安 ${fmt(examRec(r))}</small></span><button class="btn primary sm" data-act="exam">受ける</button></div>
+        <p class="muted">${x.kind === 'bag' ? `${x.turns} ターンのうちに打ち込み台を壊せば合格。` : `試験官と 1 対 1。${x.turns} ターンのうちに倒せば合格。`}薬局の回復薬は持ち込めません。負けても治療費はかかりません。</p>` : '<p class="muted">公認ランクは最上位です。</p>'}</div>`;
+}
 function renderExplore() {
     const st = calcStats();
-    let html = powerCard(st) + prepCard(st);
+    let html = powerCard(st) + officeCard(st) + prepCard(st);
     const pw = power(st);
     GATES.forEach((g, i) => {
         const done = state.cleared[i];
@@ -438,9 +461,15 @@ function renderBag() {
 function rewardText(r) {
     return Object.entries(r).map(([k, v]) => (k === 'yen' ? `依頼料 ${fmt(v)} 円` : `${ITEM_BY_ID[k].name} ${Math.max(1, Math.round(v))}`)).join('・');
 }
+function renderOffers() {
+    const now = Date.now();
+    if (!state.offers.length) return hunterRank() >= 1 ? '' : `<p class="empty">名が売れると、指名の依頼が届くようになります</p>`;
+    return `<h3 class="sub">指名の依頼</h3><div class="list">${state.offers.map((o) => `<div class="row goal offer" data-key="of-${o.id}">${icon('flag')}<div class="row-body"><small class="who">${esc(CLIENTS[o.who])}</small><b>${esc(GATES[o.g].name)} ${o.f} 階の掃討</b><small>依頼料 ${fmt(o.yen)} 円・${esc(ITEM_BY_ID.whet.name)} 1・あと ${fmtDur((o.until - now) / 1000)}</small></div>
+        <button class="btn primary sm" data-act="quest" data-g="${o.g}" data-f="${o.f}">向かう</button></div>`).join('')}</div><h3 class="sub">依頼</h3>`;
+}
 function renderGoals() {
     const list = GOALS.slice().sort((a, b) => (goalReady(b) - goalReady(a)) || (!!state.goals[a.id] - !!state.goals[b.id]));
-    let html = `<div class="list">`;
+    let html = renderOffers() + `<div class="list">`;
     list.forEach((g) => {
         const done = !!state.goals[g.id], ready = goalReady(g);
         const v = Math.min(goalValue(g), g.n);
@@ -456,7 +485,7 @@ function renderGoals() {
 const VIEWS = { explore: renderExplore, raid: renderRaid, grid: renderGrid, board: renderBoard, smith: renderSmith, bag: renderBag, goals: renderGoals };
 
 function renderTabs() {
-    const g = readyGoals().length;
+    const g = readyGoals().length + state.offers.length;
     const gb = $('goalsBadge');
     gb.hidden = !g; gb.textContent = g;
     const rb = $('raidBadge');
@@ -616,7 +645,7 @@ function storyNext() {
     renderStory();
 }
 function showAllStory() {
-    const keys = ['start', 'reg', ...GATES.flatMap((g, i) => ['in' + i, 'out' + i]), 'raid'].filter((k) => state.story[k]);
+    const keys = ['start', 'reg', ...GATES.flatMap((g, i) => ['in' + i, 'out' + i]), 'exam', 'offer', 'raid'].filter((k) => state.story[k]);
     showStory(keys);
 }
 
@@ -780,9 +809,12 @@ function drainEvents() {
         any = true;
         if (ev.type === 'rank') {
             const g = ev.got;
-            toast(`探索者ランク ${HUNTER_RANKS[ev.r]} に認定<br>支給 ${fmt(g.yen)} 円・${ITEM_BY_ID.whet.name} ${g.whet}・${ITEM_BY_ID.awk.name} ${g.awk}`, 'rare');
+            toast(`昇格試験に合格<br>公認ランク ${HUNTER_RANKS[ev.r]}・支給 ${fmt(g.yen)} 円・${ITEM_BY_ID.whet.name} ${g.whet}・${ITEM_BY_ID.awk.name} ${g.awk}`, 'rare');
             continue;
         }
+        if (ev.type === 'examFail') { toast(`昇格試験は不合格<br>${esc(ev.why)}`, 'bad'); continue; }
+        if (ev.type === 'offer') { toast(`指名の依頼<br>${esc(CLIENTS[ev.o.who])}から ${esc(GATES[ev.o.g].name)} ${ev.o.f} 階の掃討`, 'rare'); continue; }
+        if (ev.type === 'offerDone') { toast(`${esc(CLIENTS[ev.o.who])}の指名を果たした<br>依頼料 ${fmt(ev.o.yen)} 円`, 'good'); continue; }
         if (ev.type === 'raid') {
             toast(`ニュース速報<br>${esc(RAIDS[ev.r.el].name)}がゲートからあふれ出した。緊急討伐の依頼が出ています`, 'rare');
             continue;
@@ -824,6 +856,7 @@ function onAct(btn) {
         case 'quest': startFrom({ kind: 'gate', g: Number(btn.dataset.g), f: Number(btn.dataset.f) }); break;
         case 'deep': startFrom({ kind: 'deep', n: Number(btn.dataset.n) }); break;
         case 'raid': startFrom({ kind: 'raid', rid: Number(id) }); break;
+        case 'exam': startFrom({ kind: 'exam', r: nextExam() }); break;
         case 'go': startFrom(state.sel); break;
         case 'expand': full = true; changed = false; break;
         case 'shrink': full = false; changed = false; break;
@@ -980,14 +1013,14 @@ function tick() {
             if (!battle || battle.over) autoAt = now;
         }
     } else autoAt = now;
-    if (checkRankUp()) changed = true;
+    if (expireOffers(now)) changed = true;
     if (drainEvents()) { changed = true; saveGame(); }
     // 最初の話のあとで主人公を選ぶ
     if (pendingStory.length && !anyDialogOpen()) showStory(pendingStory.splice(0));
     else if (!registered() && state.story.start && HEROES().length && !anyDialogOpen()) openHeroPicker();
     if (changed) { renderTop(); renderWork(); }
     if (changed && now - lastViewAt > 400) { lastViewAt = now; renderView(); renderTabs(); }
-    else if (now - lastViewAt > 1000) { lastViewAt = now; if (tab === 'raid' || (tab === 'explore' && state.hurtAt)) renderView(); renderTabs(); }
+    else if (now - lastViewAt > 1000) { lastViewAt = now; if (tab === 'raid' || (tab === 'goals' && state.offers.length) || (tab === 'explore' && state.hurtAt)) renderView(); renderTabs(); }
 }
 
 // ---------- 起動 ----------

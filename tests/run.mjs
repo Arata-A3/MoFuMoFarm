@@ -262,21 +262,65 @@ test('探索者の名前: 写真だけ決めていた記録では名前を聞き
     `);
 });
 
-test('探索者ランク: 5 階を越えると上がって支給があり、二度はもらえない', async () => {
+test('探索者ランク: 噂は越えたゲートで上がり、公認は昇格試験で上がる', async () => {
     await open();
     await run(`
-        eq(hunterRank(), 0, '最初は E');
+        eq(hunterRank(), 0, '最初は噂も E'); eq(state.hrank, 0, '公認も E');
         ok(document.querySelector('#topStatus .hrank').textContent.includes('E'), '上の帯');
+        state.cleared[0] = FLOORS; tick();
+        eq(hunterRank(), 1, '越えると噂は D'); eq(state.hrank, 0, '公認は上がらない');
+        renderAll(); ok(document.querySelector('#topStatus .fame').textContent.includes('D'), '上の帯に噂');
+        selectTab('explore'); ok(document.querySelector('.office [data-act=exam]'), '試験を受けられる');
+        ok(document.querySelector('.office .talk').textContent.includes('昇格試験'), 'ズレに応じた声');
+        ok(!startQuest({ kind: 'exam', r: 2 }), '1 つ上しか受けられない');
+        // 打ち込み台は攻めてこず、薬局の薬は使えない。時間切れで落ちても治療費はかからない
+        state.meds = 5; state.yen = 1e6;
+        ok(startQuest({ kind: 'exam', r: 1 }), '受ける'); eq(battle.enemy.shape, 'dummy', '打ち込み台');
+        battle.potions = 0; battle.php = 1; ok(!act('potion'), '薬局の薬は持ち込めない');
+        battle.enemy.hp = battle.enemy.maxHp = 1e12;
+        for (let i = 0; i < EXAMS[1].turns; i++) act('attack');
+        eq(battle.php, 1, '攻めてこない');
+        eq(battle.over, 'lose', '時間切れで不合格'); eq(state.yen, 1e6, '治療費はない'); eq(state.hurtAt, 0, 'けがもない'); eq(state.hrank, 0, '上がらない');
+        closeBattle();
         const y = state.yen, w = have('whet');
-        state.cleared[0] = FLOORS;
-        eq(checkRankUp(), 1, 'D に上がる');
+        startQuest({ kind: 'exam', r: 1 }); battle.enemy.hp = 1; act('attack');
+        eq(battle.over, 'win', '合格'); eq(state.hrank, 1, '公認 D');
         eq(state.yen, y + RANK_REWARD[1].yen, '支給の円'); eq(have('whet'), w + RANK_REWARD[1].whet, '支給の砥石');
-        eq(checkRankUp(), 0, '二度はない');
-        GATES.forEach((g, i) => { state.cleared[i] = FLOORS; });
-        eq(checkRankUp(), HUNTER_RANKS.length - 1, '最後まで'); eq(HUNTER_RANKS[state.hrank], 'SS', 'SS');
+        ok(!questOpen({ kind: 'exam', r: 1 }), '二度は受けられない'); closeBattle();
+        // 上のランクは試験官が攻めてくる。倒れても治療費はない
+        state.hrank = 2; ok(startQuest({ kind: 'exam', r: 3 }), 'B の試験'); eq(EXAMS[3].kind, 'duel', '試験官');
+        battle.php = 1; battle.potions = 0; battle.buffs = {}; battle.enemy.hp = 1e12; battle.enemy.ct = battle.enemy.ctMax - 1; act('attack');
+        eq(battle.over, 'lose', '倒れる'); eq(state.yen, y + RANK_REWARD[1].yen, '治療費はない'); closeBattle();
+        state.hrank = HUNTER_RANKS.length - 1; eq(nextExam(), 0, '最上位の上はない');
         const old = JSON.parse(serialize()); delete old.lv; delete old.slots; delete old.hrank; old.rank = 40;
         const m = mergeState(old);
         eq(m.lv, 40, '前のランクは経験の段に'); eq(m.slots, 9, '前の枠は引き継ぐ');
+    `);
+});
+
+test('周りの対応: 噂で買取と薬局の値段が変わり、名が売れると指名の依頼が来る', async () => {
+    await open();
+    await run(`
+        const id = ITEMS.slice().sort((a, b) => b.sell - a.sell)[0].id, p0 = sellPrice(id), m0 = medPrice();
+        eq(offerChance(0), 0, '無名なら指名はない');
+        state.cleared[0] = FLOORS; state.cleared[2] = FLOORS;
+        eq(hunterRank(), 2, '噂は C');
+        ok(sellPrice(id) > p0, '買取に色が付く'); ok(medPrice() < m0, '薬局が安くなる');
+        state.hrank = 0; ok(talkLine(2, 0)[1].includes('C'), '噂が上なら試験を勧められる');
+        ok(talkLine(0, 3)[0] === 'miyauchi', '肩書きだけだと皮肉を言われる');
+        const o = makeOffer(); ok(o, '指名が来る'); eq(state.offers.length, 1, '一覧に');
+        selectTab('goals'); ok(document.querySelector('.offer [data-act=quest]'), '依頼の画面に出る');
+        const y = state.yen;
+        startQuest({ kind: 'gate', g: o.g, f: o.f }); while (!battle.over) { battle.enemy.hp = 1; act('attack'); }
+        ok(battle.offer, '指名を果たす'); eq(state.offers.length, 0, '消える'); ok(state.yen - y >= o.yen, '依頼料'); closeBattle();
+        const o2 = makeOffer(); o2.until = Date.now() - 1; eq(expireOffers(), 1, '期限で消える');
+        const o3 = makeOffer(); const back = mergeState(JSON.parse(serialize()));
+        eq(back.offers.length, 1, '保存して戻る'); eq(back.offers[0].g, o3.g, '中身も');
+        // 公認ランクで緊急討伐の依頼料が増える
+        const r = spawnRaid('fire'); r.mine = r.maxHp; r.born = Date.now() - RAID_TIME * 1000;
+        state.hrank = 0; const y0 = state.yen; settleRaids(); const low = state.yen - y0;
+        const r2 = spawnRaid('fire'); r2.d = r.d; r2.mine = r2.maxHp; r2.born = Date.now() - RAID_TIME * 1000;
+        state.hrank = 4; const y1 = state.yen; settleRaids(); ok(state.yen - y1 > low, '公認が高いと依頼料が増える');
     `);
 });
 
@@ -752,6 +796,10 @@ if (process.env.SHOTS) {
                 await run(`$('settingsDialog').close(); startFrom({ kind: 'gate', g: 1, f: 2 }); battle.enemy.hp = 1; act('attack'); renderAll();`); await sleep(350); await shot(`${tag}-${theme}-kill`);
                 await run(`state.hero = ''; state.name = ''; openHeroPicker(); $('heroName').value = 'ミナト'; $('heroName').dispatchEvent(new Event('input', { bubbles: true }));`); await sleep(300); await shot(`${tag}-${theme}-hero`);
                 await run(`$('heroDialog').close(); state.hero = 'h1'; state.name = 'テスト';`);
+                await run(`closeBattle(); full = false; state.hrank = 1; state.offers = []; makeOffer(); selectTab('explore'); window.scrollTo(0, 0);`); await sleep(150); await shot(`${tag}-${theme}-office`);
+                await run(`selectTab('goals');`); await sleep(150); await shot(`${tag}-${theme}-offer`);
+                await run(`startFrom({ kind: 'exam', r: 2 }); for (let i = 0; i < 2; i++) act('attack'); renderAll();`); await sleep(150); await shot(`${tag}-${theme}-exam`);
+                await run(`battle.enemy.hp = 1; act('attack'); renderAll();`); await sleep(350); await shot(`${tag}-${theme}-pass`);
             }
         }
     });
