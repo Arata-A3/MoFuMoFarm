@@ -1,7 +1,7 @@
 // ゲームの中身: 状態・戦い・落とし物・レイド・武器の強化・保存
 'use strict';
 
-const APP_VERSION = '2.5';
+const APP_VERSION = '2.6';
 const SAVE_VERSION = 2;
 const AUTO_MS = 600;           // オートで 1 回動くまでの間
 const AUTO_CATCHUP = 6000;     // 裏に回っていた分をまとめて動かす上限の回数
@@ -27,7 +27,7 @@ function makeDefault() {
     const s = {
         saveVersion: SAVE_VERSION,
         appVersion: APP_VERSION,
-        lv: 1, exp: 0, yen: 0, hrank: 0, slots: SLOT_MIN, meds: 0,
+        lv: 1, exp: 0, yen: 0, hrank: 0, slots: SLOT_MIN, meds: 0, debt: 0, insured: false, hurtAt: 0,
         inv: {},
         weapons: [], wseq: 0,
         dex: {},
@@ -81,6 +81,24 @@ function sellItem(id, n) {
     state.yen += y;
     return y;
 }
+// クエストで稼いだ円を受け取る。保険料と、治療費のツケをここから払う
+function earn(y) {
+    const premium = state.insured ? Math.round(y * INSURE_RATE) : 0;
+    let net = y - premium;
+    const repay = Math.min(state.debt, net);
+    state.debt -= repay;
+    net -= repay;
+    state.yen += net;
+    return { premium, repay };
+}
+// けがで下がっている体力の割合
+function injuryNow(t = Date.now()) {
+    if (!state.hurtAt) return 0;
+    const left = 1 - (t - state.hurtAt) / (INJURY_TIME * 1000);
+    if (left <= 0) { state.hurtAt = 0; return 0; }
+    return INJURY_CUT * left;
+}
+const injuryLeftSec = (t = Date.now()) => (state.hurtAt ? Math.max(0, INJURY_TIME - (t - state.hurtAt) / 1000) : 0);
 // 薬局で回復薬を買う
 function buyMed(n) {
     n = Math.min(n, MED_MAX - state.meds, Math.floor(state.yen / MED_PRICE));
@@ -199,7 +217,7 @@ function toggleSub(uid) {
 const playerEl = () => { const m = winst(grid().main); return m ? WEAPON_BY_ID[m.id].el : null; };
 // 盤で取った数値の合計
 function boardVals(board = state.board) {
-    const v = { atk: 0, hp: 0, crit: 0, da: 0, ta: 0, ougi: 0, charge: 0, def: 0, potion: 0, slot: 0 };
+    const v = { atk: 0, hp: 0, crit: 0, da: 0, ta: 0, ougi: 0, charge: 0, def: 0, potion: 0, slot: 0, tough: 0 };
     Object.keys(board).forEach((k) => { const n = BOARD_BY_KEY[k]; if (n && n.stat) v[n.stat] += n.val; });
     return v;
 }
@@ -367,14 +385,14 @@ function questOpen(q) {
     if (q.kind === 'gate') return q.g >= 0 && q.g < GATES.length && floorOpen(q.g, q.f);
     if (q.kind === 'deep') return deepOpen() && q.n >= 1 && q.n <= state.deepMax + 1;
     const r = findRaid(q.rid);
-    return !!r && r.until > Date.now();
+    return !!r && raidHp(r) > 0;
 }
 const sameQuest = (a, b) => a && b && a.kind === b.kind && a.g === b.g && a.f === b.f && a.n === b.n && a.rid === b.rid;
 
 function makeEnemy(info, wave) {
     if (info.raid) {
         const r = info.raid;
-        return { name: RAIDS[r.el].name, shape: RAIDS[r.el].shape, el: r.el, hp: r.hp, maxHp: r.maxHp, atk: Math.round(enemyAtk(r.d) * RAID_ATK_MUL), ct: 0, ctMax: 3, boss: true, raid: true };
+        return { name: RAIDS[r.el].name, shape: RAIDS[r.el].shape, el: r.el, hp: raidHp(r), maxHp: r.maxHp, atk: Math.round(enemyAtk(r.d) * RAID_ATK_MUL), ct: 0, ctMax: 3, boss: true, raid: true };
     }
     const boss = info.boss && wave === WAVES - 1;
     const [name, shape] = boss ? info.gate.boss : pick(info.gate.enemies);
@@ -394,18 +412,22 @@ function startQuest(q, keepSession = false) {
     const info = questInfo(q);
     const st = calcStats();
     if (!st.el) return false;
+    const inj = injuryNow();
+    const hp = Math.max(1, Math.round(st.hp * (1 - inj)));
     state.sel = { ...q };
     if (!keepSession || !session || !sameQuest(session.q, q)) session = { q: { ...q }, clears: 0, got: {}, weapons: {}, yen: 0, exp: 0, rares: 0 };
     battle = {
         q: { ...q }, info, st, wave: 0, waves: info.raid ? 1 : WAVES,
         enemy: makeEnemy(info, 0),
-        php: st.hp, pmax: st.hp, charge: 0, cd: {}, potions: st.potions, medUsed: 0,
+        php: hp, pmax: hp, charge: 0, cd: {}, potions: st.potions, medUsed: 0,
         buffs: {}, ebuffs: {}, turn: 1, log: [], over: null,
         got: {}, weapons: [], rares: [], yen: 0, exp: 0, ups: [],
     };
     if (q.kind === 'gate') storyOnce('in' + q.g);
     if (q.kind === 'raid') storyOnce('raid');
     logB(`${info.name}に入った`);
+    if (inj > 0) logB(`けがで体力 -${Math.round(inj * 100)}%`, 'hurt');
+    if (info.raid && evacuating(info.raid)) logB(`避難誘導中。思うように戦えない  攻撃 -${Math.round(EVAC_CUT * 100)}%`, 'hurt');
     logB(`${battle.enemy.name}が現れた`);
     return true;
 }
@@ -429,13 +451,13 @@ function atkNow() {
     return b.st.atk * (1 + buffV(b.buffs, 'atk') + buffV(b.buffs, 'awaken'));
 }
 // 敵に与えるダメージの倍率
-const hitMul = () => elemMul(battle.st.el, battle.enemy.el) * (1 + buffV(battle.ebuffs, 'vuln'));
+const hitMul = () => elemMul(battle.st.el, battle.enemy.el) * (1 + buffV(battle.ebuffs, 'vuln')) * (battle.info.raid && evacuating(battle.info.raid) ? 1 - EVAC_CUT : 1);
 
 function hurtEnemy(dmg) {
     const e = battle.enemy;
     dmg = Math.max(1, Math.round(dmg));
+    if (e.raid && battle.info.raid) battle.info.raid.mine += Math.min(dmg, e.hp);
     e.hp = Math.max(0, e.hp - dmg);
-    if (e.raid && battle.info.raid) battle.info.raid.hp = e.hp;
     return dmg;
 }
 
@@ -531,6 +553,7 @@ function win() {
         if (chance(RAID_WEAPON)) b.weapons.push('r_' + r.el);
         state.raids = state.raids.filter((x) => x.rid !== r.rid);
         state.stats.raids++;
+        b.share = Math.min(1, r.mine / r.maxHp);
     } else {
         const g = info.gate.index;
         if (chance(DROP.rare)) addGot(matId(g, 2), 1);
@@ -547,7 +570,7 @@ function win() {
     b.yen = Math.round(stageYen(info.d) * mulYen);
     b.exp = Math.round(stageExp(info.d) * mulExp);
     // 持ち物に入れる
-    state.yen += b.yen;
+    Object.assign(b, earn(b.yen));
     Object.entries(b.got).forEach(([id, n]) => addItem(id, n));
     b.weapons.forEach((id) => newWeapon(state, id));
     b.ups = gainExp(b.exp);
@@ -570,17 +593,25 @@ function win() {
         b.weapons.forEach((id) => { session.weapons[id] = (session.weapons[id] || 0) + 1; });
     }
     logB(`クリア  ${fmtN(b.yen)} 円  経験 ${fmtN(b.exp)}`, 'win');
+    if (b.premium) logB(`保険料  -${fmtN(b.premium)} 円`);
+    if (b.repay) logB(`治療費のツケ  -${fmtN(b.repay)} 円`);
     if (!info.raid) b.raid = maybeSpawnRaid();
     events.push({ type: 'win', q: { ...q }, rares: b.rares.slice(), weapons: b.weapons.slice(), ups: b.ups.slice(), raid: b.raid || null });
 }
 function lose() {
     const b = battle;
     b.over = 'lose';
-    b.fee = Math.min(state.yen, rescueFee(b.info.d));
-    state.yen -= b.fee;
+    b.fee = state.insured ? 0 : RESCUE_FEE;
+    const paid = Math.min(state.yen, b.fee);
+    state.yen -= paid;
+    b.owe = b.fee - paid;
+    state.debt += b.owe;
+    b.hurt = !boardVals().tough;
+    if (b.hurt) state.hurtAt = Date.now();
     logB('倒れた。救護班に外へ運び出された', 'hurt big');
-    if (b.fee) logB(`治療費  -${fmtN(b.fee)} 円`, 'hurt');
-    events.push({ type: 'lose', fee: b.fee });
+    if (state.insured) logB('治療費は保険でまかなわれた');
+    else logB(`治療費  ${fmtN(b.fee)} 円${b.owe ? `  うちツケ ${fmtN(b.owe)} 円` : ''}`, 'hurt');
+    events.push({ type: 'lose', fee: b.fee, owe: b.owe, insured: state.insured, hurt: b.hurt });
 }
 
 // レイド
@@ -591,17 +622,36 @@ function maybeSpawnRaid() {
 function spawnRaid(el = pick(ELEMENTS).id) {
     const d = Math.max(4, maxD()) + rndInt(0, 3);
     const hp = Math.round(enemyHp(d) * RAID_HP_MUL);
-    const r = { rid: ++state.raidSeq, el, d, hp, maxHp: hp, until: Date.now() + RAID_TIME * 1000 };
+    const r = { rid: ++state.raidSeq, el, d, maxHp: hp, mine: 0, born: Date.now() };
     state.raids.push(r);
     events.push({ type: 'raid', r });
     return r;
 }
-function expireRaids() {
+// ほかの探索者も戦っていて、放っておいても RAID_TIME で倒される
+const othersDmg = (r, t = Date.now()) => r.maxHp * Math.min(1, Math.max(0, t - r.born) / (RAID_TIME * 1000));
+const raidHp = (r, t = Date.now()) => Math.max(0, Math.round(r.maxHp - r.mine - othersDmg(r, t)));
+const evacuating = (r, t = Date.now()) => t - r.born < EVAC_TIME * 1000;
+const evacLeftSec = (r, t = Date.now()) => Math.max(0, EVAC_TIME - (t - r.born) / 1000);
+// ほかの探索者が倒した緊急討伐を片付け、与えた傷の割合に応じて依頼料などを受け取る
+function settleRaids() {
     const now = Date.now();
     const fighting = battle && !battle.over && battle.q.kind === 'raid' ? battle.q.rid : null;
-    const before = state.raids.length;
-    state.raids = state.raids.filter((r) => r.until > now || r.rid === fighting);
-    return before - state.raids.length;
+    const done = state.raids.filter((r) => r.rid !== fighting && raidHp(r, now) <= 0);
+    done.forEach((r) => {
+        state.raids = state.raids.filter((x) => x.rid !== r.rid);
+        const share = Math.min(1, r.mine / r.maxHp);
+        const res = { type: 'raidDone', r, share, yen: 0, exp: 0, frags: 0, ups: [] };
+        if (share > 0) {
+            res.yen = Math.round(stageYen(r.d) * 6 * share);
+            res.exp = Math.round(stageExp(r.d) * 6 * share);
+            res.frags = Math.round(3 * share);
+            Object.assign(res, earn(res.yen));
+            addItem('frag_' + r.el, res.frags);
+            res.ups = gainExp(res.exp);
+        }
+        events.push(res);
+    });
+    return done.length;
 }
 
 // ---------- 行動 ----------
@@ -756,6 +806,9 @@ function mergeState(p) {
     s.exp = Math.floor(num(p.exp));
     s.yen = Math.floor(num(p.yen));
     s.meds = Math.min(MED_MAX, Math.max(0, Math.floor(num(p.meds))));
+    s.debt = Math.max(0, Math.floor(num(p.debt)));
+    s.insured = !!p.insured;
+    s.hurtAt = Math.max(0, num(p.hurtAt));
     Object.entries(obj(p.inv)).forEach(([id, n]) => { if (ITEM_BY_ID[id] && num(n) > 0) s.inv[id] = Math.floor(n); });
     if (Array.isArray(p.weapons)) {
         const seen = new Set();
@@ -795,7 +848,13 @@ function mergeState(p) {
     if (sel.kind === 'gate' && Number.isInteger(sel.g) && Number.isInteger(sel.f)) s.sel = { kind: 'gate', g: sel.g, f: sel.f };
     if (sel.kind === 'deep' && Number.isInteger(sel.n)) s.sel = { kind: 'deep', n: sel.n };
     if (Array.isArray(p.raids)) s.raids = p.raids.filter((r) => r && EL_BY_ID[r.el] && Number.isInteger(r.rid) && num(r.maxHp) > 0).slice(0, RAID_MAX)
-        .map((r) => ({ rid: r.rid, el: r.el, d: Math.floor(num(r.d)), hp: Math.min(num(r.maxHp), num(r.hp)), maxHp: num(r.maxHp), until: num(r.until) }));
+        .map((r) => {
+            const maxHp = num(r.maxHp);
+            // 前の版は時間で消えた。現れた時刻と与えた傷に直す
+            const born = r.born !== undefined ? num(r.born) : num(r.until) - RAID_TIME * 1000;
+            const mine = r.mine !== undefined ? num(r.mine) : Math.max(0, maxHp - num(r.hp, maxHp));
+            return { rid: r.rid, el: r.el, d: Math.floor(num(r.d)), maxHp, mine: Math.min(maxHp, mine), born };
+        });
     s.raidSeq = Math.max(Math.floor(num(p.raidSeq)), ...s.raids.map((r) => r.rid), 0);
     s.auto = !!p.auto;
     if (typeof p.hero === 'string' && (self.PORTRAITS || []).includes(p.hero)) s.hero = p.hero;

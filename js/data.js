@@ -104,7 +104,9 @@ const RAIDS = {
     dark: { name: '夜を纏う竜', shape: 'dragon' },
 };
 const RAID_CHANCE = 0.05;     // クエストを終えたときに現れる確率
-const RAID_TIME = 60 * 60;    // 戦える時間（秒）
+const RAID_TIME = 60 * 60;    // ほかの探索者だけで倒し切るまでの時間（秒）
+const EVAC_TIME = 10 * 60;    // 現れてから避難が終わるまでの時間（秒）
+const EVAC_CUT = 0.4;         // 避難誘導中に下がる攻撃の割合
 const RAID_MAX = 3;           // 同時に出ている数の上限
 const RAID_HP_MUL = 20;
 const RAID_ATK_MUL = 1.3;
@@ -299,8 +301,13 @@ const POTION_HEAL = 0.4;
 const MED_PRICE = 300;   // 薬局の回復薬 1 本の値段
 const MED_CARRY = 3;     // 1 回の出発で持ち込める、買った回復薬の数
 const MED_MAX = 99;      // 買って置いておける数
-// 負けたとき、救護班に運び出される。治療費はその階で得られる円の 2 回分
-const rescueFee = (d) => Math.round(stageYen(d) * 2);
+// 負けたとき、救護班に運び出される。治療費は一律で、払えない分はツケになり、あとで稼いだ円から引かれる
+const RESCUE_FEE = 5000;
+// 探索者保険。入っていると治療費はかからないが、稼いだ円の 1 割を保険料として払う
+const INSURE_RATE = 0.1;
+// けが。負けると体力が下がり、時間で治る。盤の受け身を取ると下がらない
+const INJURY_CUT = 0.3;          // 負けた直後に下がる体力の割合
+const INJURY_TIME = 10 * 60;     // 治るまでの秒
 const GRID_SETS = 3;
 
 // ---------- 能力 ----------
@@ -342,6 +349,7 @@ const BOARD_STATS = {
     F: { key: 'def', name: '防御', per: 0.02, desc: (v) => `受けるダメージ -${Math.round(v * 100)}%` },
     P: { key: 'potion', name: '回復薬', flat: 1, desc: () => '回復薬 +1' },
     S: { key: 'slot', name: '能力の枠', flat: 1, desc: () => '付けられる能力 +1' },
+    U: { key: 'tough', name: '受け身', flat: 1, desc: () => '負けても、けがで体力が下がらない' },
 };
 // 1 文字は数値のマス、それ以外は能力の id
 const BOARD_LAYOUT = [
@@ -351,7 +359,7 @@ const BOARD_LAYOUT = [
     ['A', 'weak', 'focus', 'slash', 'G', 'spirit', 'O'],
     ['S', 'H', 'aid', 'H', 'F', 'O', 'G'],
     ['H', 'P', 'H', 'S', 'F', 'glare', 'O'],
-    ['guard', 'H', 'F', 'P', 'H', 'F', 'stall'],
+    ['guard', 'H', 'F', 'P', 'H', 'U', 'stall'],
 ];
 const boardRing = (x, y) => Math.max(Math.abs(x - BOARD_C), Math.abs(y - BOARD_C));
 const BOARD = [];
@@ -388,9 +396,10 @@ const STORY = {
     reg: [
         ['hayase', '{name}さん、登録しました。ランクは E からです。'],
         ['hayase', 'ランクは、越えたゲートの格で決まります。強い人ほど、上のランクに認められる。それだけです。'],
-        ['hayase', '病院の適合検査の結果も届いています。あなたの伸びしろを測ったものです。'],
-        ['hayase', '伸ばし方は、あなたの訓練しだいです。戦って経験を積むほど、伸びしろは増えます。'],
+        ['hayase', '病院の適合検査の結果も届いています。あなたの素質を測ったものです。'],
+        ['hayase', '素質をどう伸ばすかは、あなたの訓練しだいです。戦って経験を積むほど、目覚める素質も増えます。'],
         ['hayase', '武器の携行許可は 3 本から。回復薬は出発のたびに支給します。足りなければ薬局で買ってください。'],
+        ['hayase', '倒れたときは救護班が運び出します。治療費が心配なら、探索者保険もあります。'],
         ['hayase', '街のあちこちにゲートが開いています。どこから入るかは、あなたに任せます。'],
     ],
     in0: [
