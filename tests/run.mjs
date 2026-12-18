@@ -794,7 +794,8 @@ if (process.env.SHOTS) {
                     if (t === 'board') await run(`boardSel = '1,3';`);
                     await run(`openApp('${t}'); if ('${t}' === 'map') { openGate = 3; renderAll(); }`); await sleep(150); await shot(`${tag}-${theme}-${t}`);
                 }
-                await run(`startFrom({ kind: 'gate', g: 3, f: 5 }); for (let i = 0; i < 3; i++) act('attack'); battle.charge = 100; renderAll();`); await sleep(120); await shot(`${tag}-${theme}-battle`);
+                if (tag === 'phone' || tag === 'small') for (const b of ['grid', 'weapons', 'items']) { await run(`bagTab = '${b}'; openApp('bag');`); await sleep(150); await shot(`${tag}-${theme}-bag-${b}`); }
+                await run(`bagTab = 'grid'; startFrom({ kind: 'gate', g: 3, f: 5 }); for (let i = 0; i < 3; i++) act('attack'); battle.charge = 100; renderAll();`); await sleep(120); await shot(`${tag}-${theme}-battle`);
                 if (tag !== 'phone') continue;
                 await run(`full = false; openApp('map');`); await sleep(150); await shot(`${tag}-${theme}-mini`);
                 await run(`startFrom({ kind: 'gate', g: 0, f: 1 }); ${winOnce.replace(/`/g, '\\`')} renderAll(); toast('鉄の棒を手に入れた<br>ランク 49 になった', 'rare');`); await sleep(300); await shot(`${tag}-${theme}-result`);
