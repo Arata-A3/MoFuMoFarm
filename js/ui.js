@@ -552,7 +552,7 @@ const GOAL_SAY = {
     arms: (n) => `武器を ${n} 種類そろえてみて。いろんな刃を見たいんだ。`,
     uncap: (n) => `上限まで鍛えた武器を ${n} 本、見せてくれない？`,
     kill: (n) => `敵を ${fmt(n)} 体倒すところ、見てみたいです！ 達成したら教えてください！`,
-    fame: (n) => `噂のランクが ${HUNTER_RANKS[n]} になったら、特集を組ませてください。`,
+    fame: (n) => `世間で ${HUNTER_RANKS[n]} ランク級だと噂されるようになったら、特集を組ませてください。`,
 };
 // 依頼を果たしたときの、こちらからの報告
 const GOAL_REPORT = {
@@ -564,7 +564,7 @@ const GOAL_REPORT = {
     arms: (n) => `武器を ${n} 種類そろえました。`,
     uncap: (n) => `上限まで鍛えた武器が ${n} 本になりました。`,
     kill: (n) => `敵を ${fmt(n)} 体倒しました。`,
-    fame: (n) => `噂のランクが ${HUNTER_RANKS[n]} になりました。`,
+    fame: (n) => `最近、${HUNTER_RANKS[n]} ランク級だと噂されているみたいです。`,
 };
 const chatName = (text) => text.replaceAll('{name}', heroName());
 // 会話の一つのメッセージの文
