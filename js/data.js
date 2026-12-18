@@ -500,7 +500,7 @@ GATES.forEach((g, i) => GOALS.push({ id: 'gate' + i, title: `${g.name}を越え�
 [5, 10, 20, 30, 45].forEach((n) => GOALS.push({ id: 'arms' + n, title: `武器を ${n} 種類集める`, type: 'arms', n, reward: { yen: 400 * n, ms2: n } }));
 [1, 5, 10].forEach((n) => GOALS.push({ id: 'uncap' + n, title: `上限まで解放した武器 ${n} 本`, type: 'uncap', n, reward: { whet: 3 * n } }));
 [100, 300, 1000, 3000, 10000, 30000, 50000, 100000].forEach((n) => GOALS.push({ id: 'kill' + n, title: `敵を ${n.toLocaleString('ja-JP')} 体倒す`, type: 'kill', n, reward: { yen: 5 * n, awk: n / 1000 } }));
-HUNTER_RANKS.forEach((r, n) => { if (n) GOALS.push({ id: 'fame' + n, title: `噂のランク ${r}`, type: 'fame', n, reward: { yen: Math.round(3000 * Math.pow(3, n - 1)), awk: 2 * n } }); });
+HUNTER_RANKS.forEach((r, n) => { if (n) GOALS.push({ id: 'fame' + n, title: `${r} ランク級の噂`, type: 'fame', n, reward: { yen: Math.round(3000 * Math.pow(3, n - 1)), awk: 2 * n } }); });
 const GOAL_WHO = { power: 'hayase', gate: 'hayase', raid: 'shinomiya', deep: 'kuga', rare: 'miyauchi', arms: 'kanamura', uncap: 'kanamura', kill: 'hinata', fame: 'onodera' };
 GOALS.forEach((g) => { g.who = GOAL_WHO[g.type]; });
 const GOAL_BY_ID = Object.fromEntries(GOALS.map((g) => [g.id, g]));
