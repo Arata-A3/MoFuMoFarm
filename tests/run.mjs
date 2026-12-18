@@ -99,7 +99,7 @@ async function open({ width = 390, height = 844, hash = '', fresh = true, preset
     if (scriptId) await send('Page.removeScriptToEvaluateOnNewDocument', { identifier: scriptId });
     await run(`await until(() => window.__mfReady); window.__mfDialogGuardMs = 0;`);
     // 主人公は決めておく
-    if (!keepHero) await run(`if (!state.hero) state.hero = 'h1'; if ($('heroDialog').open) $('heroDialog').close();`);
+    if (!keepHero) await run(`if (!state.hero) state.hero = 'h1'; if (!state.name) state.name = 'テスト'; if ($('heroDialog').open) $('heroDialog').close();`);
     // 最初の物語とお知らせは閉じておく
     if (!keepStory) await run(`await sleep(150); pendingStory.length = 0; ['storyDialog', 'noticeDialog'].forEach(id => { if ($(id).open) $(id).close(); });`);
 }
@@ -135,10 +135,18 @@ test('起動: エラーなく開き、版の表示と読み込みの ?v= がそ�
         ok($('heroDialog').open, '最初は閉じられない');
         $('heroDialog').querySelector('[data-act=heropick][data-id=h3]').click();
         $('heroDialog').querySelector('[data-act=herook]').click();
+        ok($('heroDialog').open && !state.hero, '名前がないと登録できない');
+        const inp = $('heroName');
+        inp.value = '  新 しい' + String.fromCharCode(10) + '名前をとても長くしてみる  '; inp.dispatchEvent(new Event('input', { bubbles: true }));
+        ok($('heroNameShow').textContent.startsWith('新 しい'), '探索者証に名前が出る');
+        $('heroDialog').querySelector('[data-act=herook]').click();
         eq(state.hero, 'h3', '選んだ主人公');
+        eq(state.name, '新 しい名前をとても長く', '名前は整えて上限まで'); eq([...state.name].length, NAME_MAX, '上限の長さ');
+        ok($('topStatus').textContent.includes('新 しい'), '上の帯に名前');
         ok(!$('heroDialog').open, '閉じる');
         await until(() => $('storyDialog').open);
         ok(state.story.reg, '登録のあとの話');
+        ok($('storyDialog').textContent.includes(state.name + 'さん'), '話の中で名前を呼ぶ');
         while ($('storyDialog').open) $('storyDialog').querySelector('[data-act=storynext]').click();
         ok(document.querySelector('.gate [data-act=gate]'), 'ゲートが出ている');
     `);
@@ -232,6 +240,25 @@ test('オート: 勝ったら止まり、裏に回っても動き、離れてい
         eq(battle.turn, t2, '画面を開いている間は止まる');
         $('settingsDialog').close();
         document.querySelector('[data-act=auto]').click(); ok(!state.auto, 'オートを切る');
+    `);
+});
+
+test('探索者の名前: 写真だけ決めていた記録では名前を聞き、設定から変えられる', async () => {
+    await open();
+    await run(`
+        state.name = ''; pendingStory.length = 0; state.story.start = true;
+        tick();
+        ok($('heroDialog').open, '名前を聞く');
+        $('heroDialog').dispatchEvent(new Event('cancel', { cancelable: true }));
+        ok($('heroDialog').open, '閉じられない');
+        $('heroName').value = 'あとの名'; $('heroName').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+        eq(state.name, 'あとの名', 'Enter で決まる'); ok(!$('heroDialog').open, '閉じる');
+        $('settingsBtn').click(); ok($('settingsDialog').textContent.includes('あとの名'), '設定に名前');
+        $('settingsDialog').querySelector('[data-act=hero]').click();
+        ok($('heroDialog').open && $('heroName').value === 'あとの名', '今の名前が入っている');
+        $('heroName').value = '別の名'; $('heroDialog').querySelector('[data-act=herook]').click();
+        eq(state.name, '別の名', '変えられる');
+        eq(mergeState({ ...JSON.parse(serialize()), name: 123 }).name, '', 'おかしな名前は捨てる');
     `);
 });
 
@@ -546,9 +573,9 @@ test('ダイアログ: 開いた直後の背景のタップでは閉じない', 
 
 test('保存: 開き直しても続きから、主が壊れたら予備から戻る', async () => {
     await open();
-    await run(`give('g0c', 7); state.yen = 123; const w = newWeapon(state, 'pipe'); w.lv = 9; state.lv = 5; takeNode('3,2'); state.hero = 'h4'; spawnRaid('fire'); saveGame(); await sleep(200);`);
+    await run(`give('g0c', 7); state.yen = 123; const w = newWeapon(state, 'pipe'); w.lv = 9; state.lv = 5; takeNode('3,2'); state.hero = 'h4'; state.name = '保存の名'; spawnRaid('fire'); saveGame(); await sleep(200);`);
     await open({ fresh: false });
-    await run(`eq(have('g0c'), 7, '素材'); eq(state.yen, 123, '円'); ok(state.weapons.some(w => w.lv === 9), '武器'); ok(state.board['3,2'], '盤'); eq(state.hero, 'h4', '主人公'); eq(state.raids.length, 1, 'レイド');`);
+    await run(`eq(have('g0c'), 7, '素材'); eq(state.yen, 123, '円'); ok(state.weapons.some(w => w.lv === 9), '武器'); ok(state.board['3,2'], '盤'); eq(state.hero, 'h4', '主人公'); eq(state.name, '保存の名', '名前'); eq(state.raids.length, 1, 'レイド');`);
     await run(`localStorage.setItem('mofumofarm_save', '{壊れた'); resetting = true;`);
     await open({ fresh: false });
     await run(`
@@ -668,8 +695,8 @@ if (process.env.SHOTS) {
                 await run(`$('weaponDialog').close(); showStory(['start']); storyNext();`); await sleep(400); await shot(`${tag}-${theme}-story`);
                 await run(`$('storyDialog').close(); renderSettings(); openDialog($('settingsDialog'));`); await sleep(150); await shot(`${tag}-${theme}-settings`);
                 await run(`$('settingsDialog').close(); startFrom({ kind: 'gate', g: 1, f: 2 }); battle.enemy.hp = 1; act('attack'); renderAll();`); await sleep(350); await shot(`${tag}-${theme}-kill`);
-                await run(`state.hero = ''; openHeroPicker();`); await sleep(300); await shot(`${tag}-${theme}-hero`);
-                await run(`$('heroDialog').close(); state.hero = 'h1';`);
+                await run(`state.hero = ''; state.name = ''; openHeroPicker(); $('heroName').value = 'ミナト'; $('heroName').dispatchEvent(new Event('input', { bubbles: true }));`); await sleep(300); await shot(`${tag}-${theme}-hero`);
+                await run(`$('heroDialog').close(); state.hero = 'h1'; state.name = 'テスト';`);
             }
         }
     });
