@@ -38,7 +38,7 @@ const Sync = (() => {
 
     function setStatus(s) {
         status = s;
-        if ($('settingsDialog').open) renderSettings();
+        if (typeof renderSettings === 'function') renderSettings();
     }
 
     async function api(method, { key = cfg.key, query = '', body = null, keepalive = false } = {}) {

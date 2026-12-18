@@ -520,10 +520,21 @@ function renderBag() {
 }
 
 // ---------- 図鑑 ----------
+// 手に入る場所ごとに分けて並べる
+function dexSource(w) { return w.how === 'raid' ? 'raid' : w.how === 'final' || w.how === 'craft' ? 'craft' : 'g' + w.gate; }
 function renderDex() {
-    return `<p class="muted">集めた武器 ${Object.keys(state.dex).length}/${WEAPONS.length}</p><div class="grid">${WEAPONS.map((w) => state.dex[w.id]
+    const got = Object.keys(state.dex).length;
+    const groups = [...GATES.map((g, i) => ['g' + i, g.name]), ['raid', '緊急討伐'], ['craft', '鍛冶']];
+    const tile = (w) => (state.dex[w.id]
         ? `<div class="tile dex">${weaponArt(w.id)}<span>${esc(w.name)}</span>${rarTag(w.rar)}</div>`
-        : `<div class="tile dex unknown">${weaponArt(w.id, 'shadow')}<span>${w.how === 'raid' ? 'レイド' : w.how === 'final' || w.how === 'craft' ? '鍛冶' : esc(GATES[w.gate].name)}</span></div>`).join('')}</div>`;
+        : `<div class="tile dex unknown">${weaponArt(w.id, 'shadow')}<span>？</span></div>`);
+    return `<div class="dex-top"><div class="dex-num"><small>集めた武器</small><b>${got}<span> / ${WEAPONS.length}</span></b></div>${bar(got / WEAPONS.length, 'big')}</div>
+    ${groups.map(([k, name]) => {
+        const ws = WEAPONS.filter((w) => dexSource(w) === k);
+        if (!ws.length) return '';
+        const n = ws.filter((w) => state.dex[w.id]).length;
+        return `<section class="dex-sec ${n === ws.length ? 'done' : ''}"><h3 class="dex-h"><span>${esc(name)}</span><small>${n}/${ws.length}</small>${n === ws.length ? icon('check') : ''}</h3><div class="grid">${ws.map(tile).join('')}</div></section>`;
+    }).join('')}`;
 }
 
 // ---------- メッセージ ----------
@@ -599,7 +610,7 @@ const APPS = [
     { id: 'msg', name: 'メッセージ', icon: 'chat', color: '#3fa864', view: () => renderGoals() },
     { id: 'news', name: '速報', icon: 'alert', color: '#c2410c', view: () => renderRaid() },
     { id: 'dex', name: '図鑑', icon: 'book', color: '#a855d8', view: () => renderDex() },
-    { id: 'settings', name: '設定', icon: 'gear', color: '#6b7280' },
+    { id: 'settings', name: '設定', icon: 'gear', color: '#6b7280', view: () => renderSettingsApp() },
 ];
 const APP_BY_ID = Object.fromEntries(APPS.map((a) => [a.id, a]));
 const appIcon = (a, cls = '') => `<span class="app-ic ${cls}" style="--app:${a.color}">${icon(a.icon)}</span>`;
@@ -654,13 +665,12 @@ function renderAll() {
     renderTabs();
     if ($('weaponDialog').open) renderWeaponDialog();
 }
-function openSettings() { renderSettings(); openDialog($('settingsDialog')); }
+function openSettings() { openApp('settings'); }
 // アプリを開く。home でホームに戻る。設定は画面の上に開く
 function openApp(id) {
-    if (id === 'settings') { openSettings(); return; }
     full = false;
     if (!APP_BY_ID[id]) id = 'home';
-    if (app !== id) { app = id; $('view').scrollTop = 0; msgThread = null; if (id === 'map') openGate = null; }
+    if (app !== id) { app = id; $('view').scrollTop = 0; msgThread = null; syncQr = false; if (id === 'map') openGate = null; }
     renderAll();
 }
 
@@ -814,38 +824,42 @@ function showNotice(title, body) {
 }
 
 // ---------- 設定 ----------
-function renderSettings() {
+// 設定の一行。色の付いた小さなアイコン、名前、右の中身
+const setRow = (act, ic, color, label, cls = '') => `<button class="set-row ${cls}" data-act="${act}"><span class="set-ic" style="--c:${color}">${icon(ic)}</span><span>${label}</span>${icon('chev')}</button>`;
+function renderSettingsApp() {
     const t = state.settings.theme;
-    const html = `${dlgHead('設定')}
-    <div class="dlg-body">
-        <h3 class="sub">明るさ</h3>
-        <div class="seg">${[['auto', 'monitor', '端末に合わせる'], ['light', 'sun', 'ライト'], ['dark', 'moon', 'ダーク']].map(([v, ic, label]) => `<button class="${t === v ? 'sel' : ''}" data-act="theme" data-id="${v}" aria-pressed="${t === v}">${icon(ic)}<span>${label}</span></button>`).join('')}</div>
-        <h3 class="sub">探索者証</h3>
-        <div class="hero-row">${personArt('me')}<b>${esc(heroName())}</b><button class="btn" data-act="hero">${icon('refresh')}<span>写真と名前を変える</span></button></div>
-        ${syncSection()}
-        <h3 class="sub">保存</h3>
-        <p class="muted">自動で保存し、予備も残しています。ブラウザのデータを消すときは書き出してください。</p>
-        <div class="btn-col">
-            <button class="btn" data-act="export">${icon('download')}<span>ファイルに書き出す</span></button>
-            <button class="btn" data-act="copycode">${icon('copy')}<span>セーブコードをコピー</span></button>
-            <button class="btn" data-act="importfile">${icon('upload')}<span>書き出したファイルを読み込む</span></button>
+    return `<div class="set">
+        <button class="set-me" data-act="hero">${personArt('me')}<span><b>${esc(heroName())}</b><small>写真と名前を変える</small></span>${icon('chev')}</button>
+        <h3 class="set-h">画面</h3>
+        <div class="set-group"><div class="set-pad"><div class="seg">${[['auto', 'monitor', '端末に合わせる'], ['light', 'sun', 'ライト'], ['dark', 'moon', 'ダーク']].map(([v, ic, label]) => `<button class="${t === v ? 'sel' : ''}" data-act="theme" data-id="${v}" aria-pressed="${t === v}">${icon(ic)}<span>${label}</span></button>`).join('')}</div></div></div>
+        <h3 class="set-h">スマホと PC で続ける</h3>
+        <div class="set-group">${syncSection()}</div>
+        <h3 class="set-h">保存</h3>
+        <div class="set-group">
+            ${setRow('export', 'download', '#3b82c4', 'ファイルに書き出す')}
+            ${setRow('copycode', 'copy', '#2f9e6b', 'セーブコードをコピー')}
+            ${setRow('importfile', 'upload', '#e0802a', '書き出したファイルを読み込む')}
+            <div class="set-pad"><textarea id="codeInput" placeholder="セーブコードを貼り付け" rows="2"></textarea><button class="btn sm" data-act="importcode">${icon('upload')}<span>セーブコードを読み込む</span></button></div>
         </div>
-        <textarea id="codeInput" placeholder="セーブコードを貼り付け" rows="3"></textarea>
-        <button class="btn" data-act="importcode">${icon('upload')}<span>セーブコードを読み込む</span></button>
-        <h3 class="sub">最初から</h3>
-        <button class="btn danger" data-act="reset">${icon('trash')}<span>すべて消して最初から遊ぶ</span></button>
+        <p class="set-note">自動で保存し、予備も残しています。ブラウザのデータを消すときは書き出してください。</p>
+        <h3 class="set-h">このアプリ</h3>
+        <div class="set-group">
+            <button class="set-row" data-act="history"><span class="set-ic" style="--c:#6b7280">${icon('book')}</span><span>変更の記録</span><small>v${APP_VERSION}</small>${icon('chev')}</button>
+        </div>
+        <div class="set-group">
+            <button class="set-row danger" data-act="reset"><span class="set-ic" style="--c:#c03a30">${icon('trash')}</span><span>すべて消して最初から遊ぶ</span></button>
+        </div>
     </div>`;
-    morph($('settingsDialog'), html);
 }
+function renderSettings() { if (app === 'settings') renderView(); }
 
 // ---------- 端末どうしの同期 ----------
 let syncQr = false;
 const SYNC_TEXT = { ok: 'ほかの端末とそろっています', busy: 'やりとりしています', error: 'つながりません。あとでもう一度送ります', auth: '合言葉が違います。つなぎ直してください', off: '' };
 function syncSection() {
     if (!Sync.enabled()) {
-        return `<h3 class="sub">スマホと PC で続ける</h3>
-        <p class="muted">合言葉を入れると、ほかの端末と同じ記録で遊べます。つなぐためのリンクをそのまま貼っても入ります。</p>
-        <div class="sync-row"><input id="syncKey" type="password" autocomplete="off" placeholder="合言葉"><button class="btn primary" data-act="syncconnect">${icon('cloud')}<span>つなぐ</span></button></div>`;
+        return `<div class="set-pad"><p class="muted">合言葉を入れると、ほかの端末と同じ記録で遊べます。つなぐためのリンクをそのまま貼っても入ります。</p>
+        <div class="sync-row"><input id="syncKey" type="password" autocomplete="off" placeholder="合言葉"><button class="btn primary" data-act="syncconnect">${icon('cloud')}<span>つなぐ</span></button></div></div>`;
     }
     const st = Sync.status;
     let qr = '';
@@ -859,14 +873,11 @@ function syncSection() {
             <button class="btn" data-act="synccopy">${icon('copy')}<span>リンクをコピー</span></button>`;
         } catch (e) { qr = ''; }
     }
-    return `<h3 class="sub">スマホと PC で続ける</h3>
-        <p class="sync-st ${st}">${icon(st === 'error' || st === 'auth' ? 'cloudOff' : 'cloud')}<span>${SYNC_TEXT[st] || SYNC_TEXT.ok}</span></p>
-        <div class="btn-col">
-            <button class="btn" data-act="syncnow">${icon('refresh')}<span>いますぐそろえる</span></button>
-            <button class="btn" data-act="syncqr">${icon('qr')}<span>${syncQr ? 'QR コードを閉じる' : 'ほかの端末をつなぐ'}</span></button>
-            ${qr}
-            <button class="btn" data-act="syncoff">${icon('close')}<span>同期をやめる</span></button>
-        </div>`;
+    return `<div class="set-pad"><p class="sync-st ${st}">${icon(st === 'error' || st === 'auth' ? 'cloudOff' : 'cloud')}<span>${SYNC_TEXT[st] || SYNC_TEXT.ok}</span></p></div>
+        ${setRow('syncnow', 'refresh', '#2f9e6b', 'いますぐそろえる')}
+        ${setRow('syncqr', 'qr', '#5b47e0', syncQr ? 'QR コードを閉じる' : 'ほかの端末をつなぐ')}
+        ${qr ? `<div class="set-pad">${qr}</div>` : ''}
+        ${setRow('syncoff', 'close', '#6b7280', '同期をやめる')}`;
 }
 async function syncConnect(key) {
     key = Sync.extractKey(key || '');
@@ -876,7 +887,7 @@ async function syncConnect(key) {
     } catch (e) {
         toast(e.status === 401 ? '合言葉が違います' : 'つながりませんでした', 'bad');
     }
-    if ($('settingsDialog').open) renderSettings();
+    renderSettings();
 }
 let syncPick = null;
 function showSyncChoice({ local, remote, first }, done) {
@@ -991,6 +1002,10 @@ function onAct(btn) {
         case 'thread': msgThread = id || null; $('view').scrollTop = 0; changed = false; break;
         case 'home': openApp('home'); return;
         case 'hero': openHeroPicker(); changed = false; break;
+        case 'history': $('appVersion').click(); return;
+        case 'theme': case 'syncconnect': case 'syncnow': case 'syncqr': case 'synccopy': case 'syncoff':
+        case 'export': case 'copycode': case 'importfile': case 'importcode': case 'reset':
+            onDialogAct(btn, { id: 'settings', close() {} }); return;
         case 'quest': startFrom({ kind: 'gate', g: Number(btn.dataset.g), f: Number(btn.dataset.f) }); break;
         case 'deep': startFrom({ kind: 'deep', n: Number(btn.dataset.n) }); break;
         case 'raid': startFrom({ kind: 'raid', rid: Number(id) }); break;
@@ -1177,7 +1192,7 @@ function bindEvents() {
         if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
         if (!e.repeat && !battle.over) { act_('attack'); drainEvents(); renderAll(); }
     });
-    ['weaponDialog', 'pickDialog', 'itemDialog', 'noticeDialog', 'settingsDialog', 'syncDialog', 'storyDialog', 'heroDialog'].forEach((id) => {
+    ['weaponDialog', 'pickDialog', 'itemDialog', 'noticeDialog', 'syncDialog', 'storyDialog', 'heroDialog'].forEach((id) => {
         const d = $(id);
         setupDialog(d, id !== 'storyDialog' && id !== 'syncDialog' && id !== 'heroDialog');
         d.addEventListener('click', (e) => {
@@ -1192,7 +1207,6 @@ function bindEvents() {
     $('heroDialog').addEventListener('keydown', (e) => { if (e.target.id === 'heroName' && e.key === 'Enter' && !e.isComposing) { e.preventDefault(); $('heroDialog').querySelector('[data-act=herook]').click(); } });
     // 閉じた知らせは遅れて届く。そのあいだに次の問いで開き直していたら、その問いは閉じない
     $('syncDialog').addEventListener('close', () => { if (!$('syncDialog').open) endSyncChoice(null); });
-    $('settingsDialog').addEventListener('close', () => { syncQr = false; });
     $('fileInput').addEventListener('change', async (e) => {
         const f = e.target.files[0];
         e.target.value = '';
