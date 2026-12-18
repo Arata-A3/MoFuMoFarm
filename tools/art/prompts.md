@@ -33,7 +33,7 @@ Create ONE square image containing a 2x2 grid of 4 separate character portraits 
 
 Style: modern Japanese mobile RPG character portrait, clean anime illustration, crisp dark outlines, cel shading with two tones, soft cool-blue rim light, muted realistic colors, urban low-fantasy mood set in present-day Tokyo where dungeons have appeared. Every portrait must use exactly the same art style, line weight, lighting and framing, as if from one game.
 
-Framing: bust shot from the chest up, head and shoulders centered in the cell, the face about 40% of the cell height, three-quarter view turned slightly to the right, eyes looking at the viewer. Same head size and same eye height in every cell.
+Framing: bust shot from the chest up, head and shoulders centered in the cell, the face about 40% of the cell height, three-quarter view with the face turned toward the left side of the image, eyes looking at the viewer. Same head size and same eye height in every cell.
 
 Background: the whole image background is flat solid magenta #FF00FF, including clear gaps between the cells. Do not use magenta or pink anywhere on the characters. No cell backgrounds, no frames, no borders, no text, no numbers, no logos, no signatures.
 
@@ -51,7 +51,7 @@ Create ONE square image containing a 2x2 grid of 4 separate character portraits 
 
 Style: modern Japanese mobile RPG character portrait, clean anime illustration, crisp dark outlines, cel shading with two tones, soft cool-blue rim light, muted realistic colors, urban low-fantasy mood set in present-day Tokyo where dungeons have appeared. Every portrait must use exactly the same art style, line weight, lighting and framing, as if from one game.
 
-Framing: bust shot from the chest up, head and shoulders centered in the cell, the face about 40% of the cell height, three-quarter view turned slightly to the right, eyes looking at the viewer. Same head size and same eye height in every cell.
+Framing: bust shot from the chest up, head and shoulders centered in the cell, the face about 40% of the cell height, three-quarter view with the face turned toward the left side of the image, eyes looking at the viewer. Same head size and same eye height in every cell.
 
 Background: the whole image background is flat solid magenta #FF00FF, including clear gaps between the cells. Do not use magenta or pink anywhere on the characters. No cell backgrounds, no frames, no borders, no text, no numbers, no logos, no signatures.
 
