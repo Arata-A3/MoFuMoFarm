@@ -546,12 +546,13 @@ let msgThread = null;     // 開いている会話。null は会話の一覧
 const GOAL_SAY = {
     power: (n) => `戦力が ${fmt(n)} まで上がったら、教えてください。`,
     gate: (n) => `${GATES[n - 1].name}を越えてもらえますか。`,
-    raid: (n) => `緊急討伐、${n} 回お願いできますか。`,
+    raid: (n) => `緊急討伐への参加を頼みたい。${n} 回、頼めるか。`,
     deep: (n) => `深層の ${n} 階まで下りてみろ。`,
     rare: (n) => `レア物を ${n} 回拾ってきな。`,
-    arms: (n) => `武器を ${n} 種類そろえてみな。`,
-    uncap: (n) => `上限まで鍛えた武器を ${n} 本、見せてみろ。`,
-    kill: (n) => `敵を ${fmt(n)} 体倒してこい。`,
+    arms: (n) => `武器を ${n} 種類そろえてみて。いろんな刃を見たいんだ。`,
+    uncap: (n) => `上限まで鍛えた武器を ${n} 本、見せてくれない？`,
+    kill: (n) => `敵を ${fmt(n)} 体倒すところ、見てみたいです！ 達成したら教えてください！`,
+    fame: (n) => `噂のランクが ${HUNTER_RANKS[n]} になったら、特集を組ませてください。`,
 };
 // 依頼を果たしたときの、こちらからの報告
 const GOAL_REPORT = {
@@ -563,35 +564,35 @@ const GOAL_REPORT = {
     arms: (n) => `武器を ${n} 種類そろえました。`,
     uncap: (n) => `上限まで鍛えた武器が ${n} 本になりました。`,
     kill: (n) => `敵を ${fmt(n)} 体倒しました。`,
+    fame: (n) => `噂のランクが ${HUNTER_RANKS[n]} になりました。`,
 };
-// 報告へのお礼。依頼主ごとの口調で
-const GOAL_THANKS = {
-    hayase: '確認しました。報酬をお送りします。',
-    miyauchi: 'やるじゃないか。取っておきな。',
-    kuga: '上出来だ。受け取れ。',
-};
-const DONE_SHOWN = 5;     // 会話に残す、果たした依頼の数
-// 種類ごとに、まだ果たしていない最初の依頼だけを出す
-function activeGoals(who) {
-    const seen = new Set();
-    return GOALS.filter((g) => {
-        if (g.who !== who || state.goals[g.id] || seen.has(g.type)) return false;
-        seen.add(g.type); return true;
-    }).sort((a, b) => goalReady(b) - goalReady(a));
+const chatName = (text) => text.replaceAll('{name}', heroName());
+// 会話の一つのメッセージの文
+function entryText(e) {
+    if (e.text) return chatName(e.text);
+    const g = GOAL_BY_ID[e.g];
+    return e.me ? GOAL_REPORT[g.type](g.n) : GOAL_SAY[g.type](g.n);
 }
+const contacts = () => Object.keys(CHAT).filter((who) => state.chat[who]);
 function threads() {
-    const list = ['hayase', 'miyauchi', 'kuga'].map((who) => {
-        const act = activeGoals(who), ready = act.filter(goalReady).length;
-        return { id: who, face: personArt(who), name: PEOPLE[who].name, role: PEOPLE[who].role, n: ready, last: act[0] ? GOAL_SAY[act[0].type](act[0].n) : 'ありがとうございました。' };
-    });
+    const list = contacts().map((who) => {
+        const log = state.chat[who].log, last = log[log.length - 1];
+        return { id: who, face: personArt(who), name: PEOPLE[who].name, role: PEOPLE[who].role, n: chatBadge(who), last: last ? entryText(last) : '', t: last ? last.t : 0 };
+    }).sort((a, b) => b.t - a.t);
     if (state.offers.length || hunterRank() >= 1) list.unshift({ id: 'offer', face: `<span class="app-ic sm offer-ic" style="--app:#e0802a">${icon('flag')}</span>`, name: '指名の依頼', role: '', n: state.offers.length, last: state.offers.length ? `${CLIENTS[state.offers[0].who]}から依頼が届いています` : 'いまは届いていません' });
     return list;
 }
 const bubble = (body, reply = '') => `<div class="bubble-row"><div class="bubble">${body}</div></div>${reply ? `<div class="reply">${reply}</div>` : ''}`;
-// 画面の下に固定する送信欄。報告できる依頼があれば、その報告の文が入る
-function composer(g) {
-    if (!g) return `<div class="composer-bar"><div class="composer off"><span class="draft">依頼を果たすと報告を送れます</span><span class="send">${icon('send')}</span></div></div>`;
-    return `<div class="composer-bar"><button class="composer" data-act="goal" data-id="${g.id}" data-key="cp-${g.id}" aria-label="報告を送る"><span class="draft">${esc(GOAL_REPORT[g.type](g.n))}</span><span class="send">${icon('send')}</span></button></div>`;
+// 画面の下に固定する送信欄。雑談には返事の候補が 2 つ、報告できる依頼にはその報告の文が入る
+function composer(who) {
+    const c = state.chat[who], g = chatGoal(who);
+    const row = (attrs, text, label) => `<button class="composer" ${attrs} aria-label="${label}"><span class="draft">${esc(text)}</span><span class="send">${icon('send')}</span></button>`;
+    if (c.talk !== null) {
+        const pairs = c.talk === 'greet' ? CHAT[who].greet[1] : CHAT[who].talks[c.talk][1];
+        return `<div class="composer-bar">${pairs.map((p, i) => row(`data-act="chatreply" data-who="${who}" data-id="${i}" data-key="cr-${who}-${c.log.length}-${i}"`, chatName(p[0]), '返事を送る')).join('')}</div>`;
+    }
+    if (g && goalReady(g)) return `<div class="composer-bar">${row(`data-act="goal" data-who="${who}" data-key="cp-${g.id}"`, GOAL_REPORT[g.type](g.n), '報告を送る')}</div>`;
+    return `<div class="composer-bar"><div class="composer off"><span class="draft">${g ? '依頼を果たすと報告を送れます' : 'メッセージを待っています'}</span><span class="send">${icon('send')}</span></div></div>`;
 }
 // 会話を開いたときと送ったときは、いちばん新しいやりとりを見せる
 const scrollChatEnd = () => requestAnimationFrame(() => { const v = $('view'); v.scrollTop = v.scrollHeight; });
@@ -603,28 +604,29 @@ function renderThread(id) {
             `<button class="btn primary sm" data-act="quest" data-g="${o.g}" data-f="${o.f}">向かう</button>`)}</div>`).join('') : '<p class="empty">いまは届いていません</p>';
         return head('指名の依頼') + `<div class="chat">${body}</div>`;
     }
-    // 果たした依頼は、頼まれた・報告した・お礼のやりとりとして古い順に残す。多いときは新しいものだけ
-    const done = GOALS.filter((g) => g.who === id && state.goals[g.id]).sort((x, y) => (+state.goals[x.id] || 0) - (+state.goals[y.id] || 0));
-    const shown = done.slice(-DONE_SHOWN);
-    const act = activeGoals(id);
-    const theirs = (body) => `<div class="bubble-row">${personArt(id)}<div class="bubble">${body}</div></div>`;
-    const mine = (text) => `<div class="bubble-row mine"><div class="bubble">${esc(text)}</div></div>`;
-    const past = shown.map((g) => `<div class="goal-msg" data-key="gd-${g.id}">${theirs(`<span>${esc(GOAL_SAY[g.type](g.n))}</span>`)}${mine(GOAL_REPORT[g.type](g.n))}
-        ${theirs(`<span>${esc(GOAL_THANKS[id])}</span><small class="got">${icon('check')}<span>${esc(rewardText(g.reward))} を受け取った</span></small>`)}</div>`).join('');
-    const open = act.map((g) => {
-        const v = Math.min(goalValue(g), g.n), ready = goalReady(g);
-        return `<div class="goal-msg" data-key="go-${g.id}">${theirs(`<span>${esc(GOAL_SAY[g.type](g.n))}</span><small class="reward">${esc(rewardText(g.reward))}</small>${ready ? '' : `<div class="prog">${bar(v / g.n, 'thin')}<small>${fmt(v)}/${fmt(g.n)}</small></div>`}`)}
-</div>`;
+    const c = state.chat[id];
+    const open = chatGoal(id);
+    const items = c.log.map((e, i) => {
+        const key = `data-key="m${id}-${e.t}-${i}"`;
+        if (e.me) return `<div class="bubble-row mine" ${key}><div class="bubble">${esc(entryText(e))}</div></div>`;
+        let extra = '';
+        if (e.g && open && e.g === open.id) {
+            const v = Math.min(goalValue(open), open.n);
+            extra = `<small class="reward">${esc(rewardText(open.reward))}</small>${goalReady(open) ? '' : `<div class="prog">${bar(v / open.n, 'thin')}<small>${fmt(v)}/${fmt(open.n)}</small></div>`}`;
+        }
+        if (e.r) extra = `<small class="got">${icon('check')}<span>${esc(rewardText(e.r))} を受け取った</span></small>`;
+        return `<div class="bubble-row" ${key}>${personArt(id)}<div class="bubble"><span>${esc(entryText(e))}</span>${extra}</div></div>`;
     }).join('');
     return `<div class="thread-wrap">` + head(`${esc(PEOPLE[id].name)}<small>${esc(PEOPLE[id].role)}</small>`) + `<div class="chat">
-        ${done.length > shown.length ? `<p class="chat-note">これより前に ${done.length - shown.length} 件の依頼を果たした</p>` : ''}
-        ${past}${open || (done.length ? '' : '<p class="empty">いまは頼みごとはありません</p>')}</div>
-        ${composer(act.find(goalReady))}</div>`;
+        ${c.prior ? `<p class="chat-note">これまでに ${c.prior} 件の依頼を果たした</p>` : ''}${items}</div>
+        ${composer(id)}</div>`;
 }
 function renderGoals() {
-    if (msgThread) return renderThread(msgThread);
-    return `<div class="threads">${threads().map((t) => `<button class="thread" data-act="thread" data-id="${t.id}" data-key="th-${t.id}">${t.face}
+    if (msgThread && (msgThread === 'offer' || state.chat[msgThread])) return renderThread(msgThread);
+    const list = threads();
+    return `<div class="threads">${list.map((t) => `<button class="thread" data-act="thread" data-id="${t.id}" data-key="th-${t.id}">${t.face}
         <span class="thread-body"><b>${esc(t.name)}${t.role ? `<small>${esc(t.role)}</small>` : ''}</b><small>${esc(t.last)}</small></span>${t.n ? `<b class="badge">${t.n}</b>` : ''}</button>`).join('')}</div>
+        ${list.length ? '' : '<p class="empty">まだ連絡先がありません</p>'}
         <button class="btn ghost wide" data-act="story">${icon('book')}<span>これまでの物語を読む</span></button>`;
 }
 
@@ -649,7 +651,7 @@ const APP_BY_ID = Object.fromEntries(APPS.map((a) => [a.id, a]));
 const appIcon = (a, cls = '') => `<span class="app-ic ${cls}" style="--app:${a.color}">${icon(a.icon)}</span>`;
 // アプリの右上に出す数。赤い点だけのときは -1
 function appBadge(id) {
-    if (id === 'msg') return readyGoals().length + state.offers.length;
+    if (id === 'msg') return contacts().reduce((n, who) => n + chatBadge(who), 0) + state.offers.length;
     if (id === 'news') return state.raids.length;
     if (id === 'status') return BOARD.some((n) => nodeCanTake(n.key)) ? -1 : 0;
     return 0;
@@ -1032,7 +1034,7 @@ function onAct(btn) {
     switch (act) {
         case 'gate': openGate = id === 'deep' ? 'deep' : Number(id); changed = false; break;
         case 'app': openApp(id); return;
-        case 'thread': msgThread = id || null; $('view').scrollTop = 0; if (msgThread) scrollChatEnd(); changed = false; break;
+        case 'thread': msgThread = id || null; $('view').scrollTop = 0; if (msgThread && state.chat[msgThread]) state.chat[msgThread].unread = 0; if (msgThread) scrollChatEnd(); break;
         case 'home': openApp('home'); return;
         case 'hero': openHeroPicker(); changed = false; break;
         case 'history': $('appVersion').click(); return;
@@ -1079,7 +1081,8 @@ function onAct(btn) {
         case 'deepconv': if (convertDeep()) toast('素質 +1', 'good'); break;
         case 'breset': if (confirm('訓練をすべてやり直します。素質はすべて戻ります。よろしいですか？')) { resetBoard(); boardSel = null; } break;
         case 'craft': { const w = craftWeapon(id); if (w) toast(`${esc(WEAPON_BY_ID[id].name)}を作った`, 'good'); break; }
-        case 'goal': { const g = claimGoal(id); scrollChatEnd(); if (g) toast(`依頼「${esc(g.title)}」を達成<br>${esc(rewardText(g.reward))}`, 'good'); break; }
+        case 'chatreply': chatReply(btn.dataset.who, Number(id)); scrollChatEnd(); break;
+        case 'goal': { const g = chatReport(btn.dataset.who); scrollChatEnd(); if (g) toast(`依頼「${esc(g.title)}」を達成<br>${esc(rewardText(g.reward))}`, 'good'); break; }
         case 'story': showAllStory(); changed = false; break;
         default: changed = false;
     }
@@ -1200,6 +1203,15 @@ function tick() {
         }
     } else autoAt = now;
     if (expireOffers(now)) changed = true;
+    // 物語などを開いている間は、メッセージを届けない
+    if (registered() && !anyDialogOpen()) {
+        const got = chatTick(now);
+        for (const who of got) {
+            if (app === 'msg' && msgThread === who) { state.chat[who].unread = 0; scrollChatEnd(); }
+            else toast(`${esc(PEOPLE[who].name)}からメッセージ`);
+        }
+        if (got.length) { changed = true; saveGame(); }
+    }
     if (drainEvents()) { changed = true; saveGame(); }
     // 最初の話のあとで主人公を選ぶ
     if (pendingStory.length && !anyDialogOpen()) showStory(pendingStory.splice(0));
