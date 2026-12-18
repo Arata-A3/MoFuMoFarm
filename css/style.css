@@ -807,5 +807,7 @@ body:has(#app.full) .toast { bottom: auto; top: calc(140px + env(safe-area-inset
 .friend-lv .ic, .bubble .like .ic, .chat-note.up .ic { width: 1.1em; height: 1.1em; }
 .friend .bar { width: 96px; }
 .thread-name .friend-perk { margin-top: 2px; }
+.friend-lv.ex { color: var(--muted); }
+.thread-name .friend-leave { pointer-events: auto; margin-top: 6px; }
 .bubble .like { display: flex; align-items: center; gap: 4px; font-size: 12px; color: var(--love); }
 .chat-note.up { display: flex; align-items: center; justify-content: center; gap: 4px; color: var(--love); font-weight: 700; }
