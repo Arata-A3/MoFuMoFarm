@@ -79,9 +79,9 @@ b, .money b, small { font-variant-numeric: tabular-nums; }
 .rank-box { display: flex; flex-direction: column; gap: 0; font-size: 12px; min-width: 64px; line-height: 1.2; }
 .rank-box small { font-size: 10px; color: var(--muted); max-width: 96px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hrank { font-size: 14px; }
-.hrank.r2, .hrank.r3 { color: #3f8fd8; }
-.hrank.r4 { color: #b25fd8; }
-.hrank.r5, .hrank.r6 { color: #d89a2a; }
+.hrank.r3, .hrank.r4 { color: #3f8fd8; }
+.hrank.r5 { color: #b25fd8; }
+.hrank.r6, .hrank.r7 { color: #d89a2a; }
 .wtile.buy { flex-direction: column; gap: 2px; cursor: pointer; border-color: var(--accent); color: var(--text); }
 .wtile.buy:disabled { opacity: .55; cursor: default; border-color: var(--line); }
 .wtile.buy .money { font-size: 11px; }

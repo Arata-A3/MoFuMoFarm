@@ -283,11 +283,12 @@ const lvExpNeed = (r) => Math.round(20 * Math.pow(r, 1.8));
 const SLOT_MIN = 3;
 const SLOT_MAX = 10;
 const slotCost = (n) => Math.round(3000 * Math.pow(4, n - SLOT_MIN));
-const permitMax = (hrank) => Math.min(SLOT_MAX, SLOT_MIN + 1 + hrank);
-const permitRank = (n) => Math.max(0, n - SLOT_MIN - 1); // n 本の許可を申請できるランク
+const permitMax = (hrank) => Math.min(SLOT_MAX, SLOT_MIN + hrank);
+const permitRank = (n) => Math.max(0, n - SLOT_MIN); // n 本の許可を申請できるランク
 // 探索者ランク。公認ランクは昇格試験で上がり、上がると支給がある。世間の噂のランクは越えたゲートの格で決まる
-const HUNTER_RANKS = ['E', 'D', 'C', 'B', 'A', 'S', 'SS'];
+const HUNTER_RANKS = ['F', 'E', 'D', 'C', 'B', 'A', 'S', 'SS'];
 const RANK_REWARD = [null,
+    { yen: 5000, whet: 1, awk: 1 },
     { yen: 30000, whet: 2, awk: 2 },
     { yen: 200000, whet: 4, awk: 4 },
     { yen: 1000000, whet: 6, awk: 6 },
@@ -297,14 +298,15 @@ const RANK_REWARD = [null,
 // 昇格試験。公認ランクは対策室の試験に合格したときだけ上がる
 // bag: 打ち込み台を決まったターンのうちに壊す。duel: 試験官と 1 対 1。どちらも薬局の回復薬は持ち込めない
 const EXAMS = [null,
+    { name: '木の打ち込み台', shape: 'dummy', kind: 'bag', turns: 10 },
     { name: '打ち込み台', shape: 'dummy', kind: 'bag', turns: 10 },
     { name: '鋼の打ち込み台', shape: 'dummy', kind: 'bag', turns: 10 },
     { name: '試験官 真壁', shape: 'knight', kind: 'duel', turns: 30 },
     { name: '上級試験官 鷲尾', shape: 'knight', kind: 'duel', turns: 30 },
     { name: '特級試験官 御影', shape: 'knight', kind: 'duel', turns: 30 },
     { name: '連盟の審査官', shape: 'knight', kind: 'duel', turns: 30 }];
-// 試験の強さ。1 つ下のランクのゲートの主と同じくらい
-const examD = (r) => gateD(GATES.findIndex((g) => g.rank === HUNTER_RANKS[r - 1]), FLOORS);
+// 試験の強さ。1 つ下のランクのゲートの主と同じくらい。F から E は最初のゲートの浅い階くらい
+const examD = (r) => (r <= 1 ? gateD(0, 2) : gateD(GATES.findIndex((g) => g.rank === HUNTER_RANKS[r - 1]), FLOORS));
 const EXAM_BAG_HP = 2.5;    // 打ち込み台の体力（その階の敵の何体分か）
 const EXAM_DUEL_HP = 5;
 // 周りの対応。世間の噂のランクで街の人の扱いが、公認ランクで対策室の扱いが変わる
@@ -315,11 +317,11 @@ const RANK_FEE = 0.1;       // 公認ランク 1 つごとの、緊急討伐の�
 const CLIENTS = ['警視庁 生活安全課', '湾岸製鉄', '大学病院の理事会', 'テレビ局の取材班', '首都圏鉄道', '区役所の防災課', '海運組合', '不動産の管理会社'];
 const OFFER_MAX = 3;
 const OFFER_TIME = 2 * 60 * 60;  // 受けられる時間（秒）
-const offerChance = (fame) => (fame >= 1 ? 0.03 + 0.02 * fame : 0);
+const offerChance = (fame) => (fame >= 2 ? 0.03 + 0.02 * (fame - 1) : 0);
 const offerYen = (d, fame) => Math.round(stageYen(d) * (10 + 3 * fame));
 const ABIL_SLOTS = 2;
 // 回復薬。対策室から出発のたびにランクに応じて支給される。足りない分は薬局で買って持ち込む
-const potionSupply = (hrank) => 2 + Math.floor(hrank / 2);
+const potionSupply = (hrank) => 2 + Math.floor(Math.max(0, hrank - 1) / 2);
 const POTION_HEAL = 0.4;
 const MED_PRICE = 300;   // 薬局の回復薬 1 本の値段
 const MED_CARRY = 3;     // 1 回の出発で持ち込める、買った回復薬の数
@@ -417,7 +419,7 @@ const STORY = {
         ['hayase', '中に入るには、探索者の登録が要ります。探索者証の写真を選んでください。'],
     ],
     reg: [
-        ['hayase', '{name}さん、登録しました。ランクは E からです。'],
+        ['hayase', '{name}さん、登録しました。ランクは F からです。'],
         ['hayase', '世間は、越えたゲートを見てあなたのランクを勝手に噂します。でも公認のランクは、対策室の昇格試験に受かった人にしか出しません。'],
         ['hayase', '病院の適合検査の結果も届いています。あなたの素質を測ったものです。'],
         ['hayase', '素質をどう伸ばすかは、あなたの訓練しだいです。戦って経験を積むほど、目覚める素質も増えます。'],
@@ -475,6 +477,7 @@ function talkLine(f, o) {
         ? ['miyauchi', `公認 ${R[o]} だって？ そのわりに、越えたゲートは ${R[f]} 止まりじゃないか。肩書きだけじゃ色は付けないよ。`]
         : ['kuga', `公認は ${R[o]} か。肩書きに見合うゲートを越えてこい。`];
     return [
+        ['miyauchi', '登録したての新人さんか。まずは生きて帰ってきな。'],
         ['miyauchi', '新人さんだね。名が売れるまでは、買い取りもそれなりだよ。'],
         ['kuga', '最近、{name}って名前を聞くようになった。'],
         ['hayase', '{name}さん宛ての問い合わせが増えています。'],

@@ -1,7 +1,7 @@
 // ゲームの中身: 状態・戦い・落とし物・レイド・武器の強化・保存
 'use strict';
 
-const APP_VERSION = '2.7';
+const APP_VERSION = '2.8';
 const SAVE_VERSION = 2;
 const AUTO_MS = 600;           // オートで 1 回動くまでの間
 const AUTO_CATCHUP = 6000;     // 裏に回っていた分をまとめて動かす上限の回数
@@ -27,7 +27,7 @@ function makeDefault() {
     const s = {
         saveVersion: SAVE_VERSION,
         appVersion: APP_VERSION,
-        lv: 1, exp: 0, yen: 0, hrank: 0, slots: SLOT_MIN, meds: 0, debt: 0, insured: false, hurtAt: 0,
+        lv: 1, exp: 0, yen: 0, hrank: 0, rankF: true, slots: SLOT_MIN, meds: 0, debt: 0, insured: false, hurtAt: 0,
         inv: {},
         weapons: [], wseq: 0,
         dex: {},
@@ -280,9 +280,9 @@ function gainExp(n) {
     if (state.lv >= LV_MAX) state.exp = 0;
     return ups;
 }
-// 世間の噂のランク: 越えたゲートのうち、いちばん格の高いものの 1 つ上
+// 世間の噂のランク: 越えたゲートのうち、いちばん格の高いものの 1 つ上。階を 1 つでも越えれば E
 function hunterRankOf(cleared) {
-    let r = 0;
+    let r = cleared.some((c) => c > 0) ? 1 : 0;
     GATES.forEach((g, i) => { if ((cleared[i] || 0) >= FLOORS) r = Math.max(r, HUNTER_RANKS.indexOf(g.rank) + 1); });
     return Math.min(HUNTER_RANKS.length - 1, r);
 }
@@ -855,7 +855,7 @@ function saveSummary(raw) {
     try {
         const p = JSON.parse(raw);
         if (p.saveVersion !== SAVE_VERSION) return { rank: 0, yen: 0, at: Number(p.lastTick) || 0, old: true };
-        return { name: cleanName(p.name), rank: Math.min(HUNTER_RANKS.length - 1, Math.floor(Number(p.hrank) || 0)), yen: Math.floor(Number(p.yen) || 0), at: Number(p.lastTick) || 0 };
+        return { name: cleanName(p.name), rank: Math.min(HUNTER_RANKS.length - 1, Math.floor(Number(p.hrank) || 0) + (p.rankF ? 0 : 1)), yen: Math.floor(Number(p.yen) || 0), at: Number(p.lastTick) || 0 };
     } catch (e) { return null; }
 }
 
@@ -869,7 +869,8 @@ function mergeState(p) {
     // 前の版のランクは経験の段に変わった
     s.lv = Math.min(LV_MAX, Math.max(1, Math.floor(num(p.lv, num(p.rank, 1)))));
     s.slots = Math.min(SLOT_MAX, Math.max(SLOT_MIN, Math.floor(num(p.slots, Math.min(10, 3 + Math.floor(num(p.rank, 1) / 6))))));
-    s.hrank = Math.min(HUNTER_RANKS.length - 1, Math.floor(num(p.hrank)));
+    // F ランクを足す前の記録は、同じ文字のランクに直す
+    s.hrank = Math.min(HUNTER_RANKS.length - 1, Math.floor(num(p.hrank)) + (p.rankF ? 0 : 1));
     s.exp = Math.floor(num(p.exp));
     s.yen = Math.floor(num(p.yen));
     s.meds = Math.min(MED_MAX, Math.max(0, Math.floor(num(p.meds))));

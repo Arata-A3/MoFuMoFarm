@@ -265,17 +265,19 @@ test('探索者の名前: 写真だけ決めていた記録では名前を聞き
 test('探索者ランク: 噂は越えたゲートで上がり、公認は昇格試験で上がる', async () => {
     await open();
     await run(`
-        eq(hunterRank(), 0, '最初は噂も E'); eq(state.hrank, 0, '公認も E');
-        ok(document.querySelector('#topStatus .hrank').textContent.includes('E'), '上の帯');
+        eq(HUNTER_RANKS[0], 'F', '一番下は F');
+        eq(hunterRank(), 0, '最初は噂も F'); eq(state.hrank, 0, '公認も F');
+        ok(document.querySelector('#topStatus .hrank').textContent.includes('F'), '上の帯');
+        state.cleared[0] = 1; eq(hunterRank(), 1, '階を越えると噂は E');
         state.cleared[0] = FLOORS; tick();
-        eq(hunterRank(), 1, '越えると噂は D'); eq(state.hrank, 0, '公認は上がらない');
+        eq(hunterRank(), 2, 'ゲートを越えると噂は D'); eq(state.hrank, 0, '公認は上がらない');
         renderAll(); ok(document.querySelector('#topStatus .fame').textContent.includes('D'), '上の帯に噂');
         selectTab('explore'); ok(document.querySelector('.office [data-act=exam]'), '試験を受けられる');
-        ok(document.querySelector('.office .talk').textContent.includes('昇格試験'), 'ズレに応じた声');
+        ok(document.querySelector('.office .talk').textContent.includes('D'), 'ズレに応じた声');
         ok(!startQuest({ kind: 'exam', r: 2 }), '1 つ上しか受けられない');
         // 打ち込み台は攻めてこず、薬局の薬は使えない。時間切れで落ちても治療費はかからない
         state.meds = 5; state.yen = 1e6;
-        ok(startQuest({ kind: 'exam', r: 1 }), '受ける'); eq(battle.enemy.shape, 'dummy', '打ち込み台');
+        ok(startQuest({ kind: 'exam', r: 1 }), 'E の試験を受ける'); eq(battle.enemy.shape, 'dummy', '打ち込み台');
         battle.potions = 0; battle.php = 1; ok(!act('potion'), '薬局の薬は持ち込めない');
         battle.enemy.hp = battle.enemy.maxHp = 1e12;
         for (let i = 0; i < EXAMS[1].turns; i++) act('attack');
@@ -284,14 +286,17 @@ test('探索者ランク: 噂は越えたゲートで上がり、公認は昇格
         closeBattle();
         const y = state.yen, w = have('whet');
         startQuest({ kind: 'exam', r: 1 }); battle.enemy.hp = 1; act('attack');
-        eq(battle.over, 'win', '合格'); eq(state.hrank, 1, '公認 D');
+        eq(battle.over, 'win', '合格'); eq(HUNTER_RANKS[state.hrank], 'E', '公認 E');
         eq(state.yen, y + RANK_REWARD[1].yen, '支給の円'); eq(have('whet'), w + RANK_REWARD[1].whet, '支給の砥石');
         ok(!questOpen({ kind: 'exam', r: 1 }), '二度は受けられない'); closeBattle();
+        ok(examD(2) > examD(1), '上の試験ほど強い');
         // 上のランクは試験官が攻めてくる。倒れても治療費はない
-        state.hrank = 2; ok(startQuest({ kind: 'exam', r: 3 }), 'B の試験'); eq(EXAMS[3].kind, 'duel', '試験官');
+        state.hrank = 3; ok(startQuest({ kind: 'exam', r: 4 }), 'B の試験'); eq(EXAMS[4].kind, 'duel', '試験官');
         battle.php = 1; battle.potions = 0; battle.buffs = {}; battle.enemy.hp = 1e12; battle.enemy.ct = battle.enemy.ctMax - 1; act('attack');
         eq(battle.over, 'lose', '倒れる'); eq(state.yen, y + RANK_REWARD[1].yen, '治療費はない'); closeBattle();
         state.hrank = HUNTER_RANKS.length - 1; eq(nextExam(), 0, '最上位の上はない');
+        const prev = JSON.parse(serialize()); delete prev.rankF; prev.hrank = 0;
+        eq(HUNTER_RANKS[mergeState(prev).hrank], 'E', 'F を足す前の E は E のまま');
         const old = JSON.parse(serialize()); delete old.lv; delete old.slots; delete old.hrank; old.rank = 40;
         const m = mergeState(old);
         eq(m.lv, 40, '前のランクは経験の段に'); eq(m.slots, 9, '前の枠は引き継ぐ');
@@ -302,12 +307,12 @@ test('周りの対応: 噂で買取と薬局の値段が変わり、名が売れ
     await open();
     await run(`
         const id = ITEMS.slice().sort((a, b) => b.sell - a.sell)[0].id, p0 = sellPrice(id), m0 = medPrice();
-        eq(offerChance(0), 0, '無名なら指名はない');
+        eq(offerChance(1), 0, '無名なら指名はない');
         state.cleared[0] = FLOORS; state.cleared[2] = FLOORS;
-        eq(hunterRank(), 2, '噂は C');
+        eq(hunterRank(), 3, '噂は C');
         ok(sellPrice(id) > p0, '買取に色が付く'); ok(medPrice() < m0, '薬局が安くなる');
-        state.hrank = 0; ok(talkLine(2, 0)[1].includes('C'), '噂が上なら試験を勧められる');
-        ok(talkLine(0, 3)[0] === 'miyauchi', '肩書きだけだと皮肉を言われる');
+        state.hrank = 0; ok(talkLine(3, 1)[1].includes('C'), '噂が上なら試験を勧められる');
+        ok(talkLine(1, 4)[0] === 'miyauchi', '肩書きだけだと皮肉を言われる');
         const o = makeOffer(); ok(o, '指名が来る'); eq(state.offers.length, 1, '一覧に');
         selectTab('goals'); ok(document.querySelector('.offer [data-act=quest]'), '依頼の画面に出る');
         const y = state.yen;
@@ -416,7 +421,7 @@ test('編成: メインとサブを選ぶと強さが変わり、枠は円で増
         $('pickDialog').querySelector('[data-act=wpick][data-id="' + a.uid + '"]').click();
         ok(grid().subs.includes(a.uid), 'サブに入る');
         ok(power(calcStats()) > p0, '強くなる');
-        state.yen = slotCost(SLOT_MIN) - 1; renderAll(); ok(document.querySelector('[data-act=buyslot]').disabled, '足りないと押せない');
+        state.hrank = 1; state.yen = slotCost(SLOT_MIN) - 1; renderAll(); ok(document.querySelector('[data-act=buyslot]').disabled, '足りないと押せない');
         state.yen = slotCost(SLOT_MIN); renderAll(); document.querySelector('[data-act=buyslot]').click();
         eq(state.slots, SLOT_MIN + 1, '枠が増える'); eq(state.yen, 0, '円が減る');
         state.hrank = 0; state.slots = permitMax(0); renderAll();
@@ -796,9 +801,9 @@ if (process.env.SHOTS) {
                 await run(`$('settingsDialog').close(); startFrom({ kind: 'gate', g: 1, f: 2 }); battle.enemy.hp = 1; act('attack'); renderAll();`); await sleep(350); await shot(`${tag}-${theme}-kill`);
                 await run(`state.hero = ''; state.name = ''; openHeroPicker(); $('heroName').value = 'ミナト'; $('heroName').dispatchEvent(new Event('input', { bubbles: true }));`); await sleep(300); await shot(`${tag}-${theme}-hero`);
                 await run(`$('heroDialog').close(); state.hero = 'h1'; state.name = 'テスト';`);
-                await run(`closeBattle(); full = false; state.hrank = 1; state.offers = []; makeOffer(); selectTab('explore'); window.scrollTo(0, 0);`); await sleep(150); await shot(`${tag}-${theme}-office`);
+                await run(`closeBattle(); full = false; state.hrank = 2; state.offers = []; makeOffer(); selectTab('explore'); window.scrollTo(0, 0);`); await sleep(150); await shot(`${tag}-${theme}-office`);
                 await run(`selectTab('goals');`); await sleep(150); await shot(`${tag}-${theme}-offer`);
-                await run(`startFrom({ kind: 'exam', r: 2 }); for (let i = 0; i < 2; i++) act('attack'); renderAll();`); await sleep(150); await shot(`${tag}-${theme}-exam`);
+                await run(`startFrom({ kind: 'exam', r: 3 }); for (let i = 0; i < 2; i++) act('attack'); renderAll();`); await sleep(150); await shot(`${tag}-${theme}-exam`);
                 await run(`battle.enemy.hp = 1; act('attack'); renderAll();`); await sleep(350); await shot(`${tag}-${theme}-pass`);
             }
         }
