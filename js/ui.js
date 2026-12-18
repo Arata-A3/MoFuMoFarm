@@ -564,7 +564,7 @@ const GOAL_REPORT = {
     arms: (n) => `武器を ${n} 種類そろえました。`,
     uncap: (n) => `上限まで鍛えた武器が ${n} 本になりました。`,
     kill: (n) => `敵を ${fmt(n)} 体倒しました。`,
-    fame: (n) => `最近、${HUNTER_RANKS[n]} ランク級だと噂されているみたいです。`,
+    fame: () => '特集の件、そろそろどうでしょう。',
 };
 const chatName = (text) => text.replaceAll('{name}', heroName());
 // 会話の一つのメッセージの文
