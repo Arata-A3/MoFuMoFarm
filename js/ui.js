@@ -116,8 +116,7 @@ function weaponTile(inst, act = 'weapon', extra = '') {
 
 // ---------- 上の帯 ----------
 function renderTop() {
-    const need = rankExpNeed(state.rank);
-    morph($('topStatus'), `<span class="rank-box"><b>ランク ${state.rank}</b>${bar(state.rank >= RANK_MAX ? 1 : state.exp / need, 'thin')}</span>${yen(state.yen)}`);
+    morph($('topStatus'), `<span class="rank-box"><small>探索者</small><b class="hrank r${state.hrank}">ランク ${HUNTER_RANKS[state.hrank]}</b></span>${yen(state.yen)}`);
 }
 
 // ---------- 戦い ----------
@@ -231,7 +230,8 @@ function resultPanel() {
             <p>${yen(b.yen)}<span>経験 ${fmt(b.exp)}</span></p>
             ${b.weapons.length ? `<div class="uses">${b.weapons.map((id) => `<span class="chip rare-hit">${weaponArt(id, 'sm')}<span>${esc(WEAPON_BY_ID[id].name)}</span>${rarTag(WEAPON_BY_ID[id].rar)}</span>`).join('')}</div>` : ''}
             <div class="uses">${got.map(([id, n]) => itemChip(id, n)).join('') || '<span class="muted">素材はなし</span>'}</div>
-            ${b.ups.length ? `<p class="good">ランク ${b.ups[b.ups.length - 1]} になった</p>` : ''}
+            ${b.ups.length ? `<p class="good">能力の盤の点 +${b.ups.length}</p>` : ''}
+            ${b.rankUp ? `<p class="good">探索者ランク ${HUNTER_RANKS[b.rankUp]} に認定</p>` : ''}
             ${b.raid ? `<p class="raid-note">${icon('raid')}<span>${esc(RAIDS[b.raid.el].name)}が現れた</span></p>` : ''}
         </div>`;
     } else if (b.over === 'lose') {
@@ -298,7 +298,7 @@ function renderRaid() {
 function renderGrid() {
     const st = calcStats();
     const g = grid();
-    const slots = gridSlots(state.rank);
+    const slots = state.slots;
     const main = winst(g.main);
     let html = `<div class="seg">${state.grids.map((_, i) => `<button class="${state.grid === i ? 'sel' : ''}" data-act="gridset" data-id="${i}">編成 ${i + 1}</button>`).join('')}</div>`;
     html += `<div class="card stats">
@@ -310,7 +310,7 @@ function renderGrid() {
     html += main ? weaponTile(main, 'slotmain', '<span class="slot-tag">メイン</span>') : `<button class="wtile empty" data-act="slotmain">メイン</button>`;
     g.subs.forEach((u) => { const s = winst(u); if (s) html += weaponTile(s, 'slotsub', WEAPON_BY_ID[s.id].el === st.el ? '' : '<span class="slot-tag off">属性違い</span>'); });
     for (let i = g.subs.length + 1; i < slots; i++) html += `<button class="wtile empty" data-act="slotsub" data-id="">${icon('up')}<span>空き</span></button>`;
-    if (slots < 10) html += `<div class="wtile empty locked">${icon('lock')}<span>ランク ${(slots - 2) * 6} で増える</span></div>`;
+    if (slots < SLOT_MAX) html += `<button class="wtile empty buy" data-act="buyslot" ${state.yen >= slotCost(slots) ? '' : 'disabled'}>${icon('up')}<span>枠を増やす</span>${yen(slotCost(slots))}</button>`;
     html += `</div>`;
     return html;
 }
@@ -319,7 +319,7 @@ function renderGrid() {
 // 戦力と、それが何から来ているか
 function powerHead(st) {
     const p = powerParts();
-    const parts = [['ランク', p.rank, 'rank'], ['武器', p.weapon, 'weapon'], ['スキル', p.skill, 'skill'], ['能力の盤', p.board, 'board']];
+    const parts = [['経験', p.base, 'base'], ['武器', p.weapon, 'weapon'], ['スキル', p.skill, 'skill'], ['能力の盤', p.board, 'board']];
     const sum = parts.reduce((t, x) => t + Math.max(0, x[1]), 0) || 1;
     return `<div class="stat-main">${elMark(st.el)}<div><small>戦力</small><b>${fmt(p.total)}</b></div></div>
         <div class="pbar">${parts.map(([, v, k]) => `<i class="pp-${k}" style="flex-grow:${Math.max(0, v) / sum}"></i>`).join('')}</div>
@@ -344,7 +344,8 @@ function renderBoard() {
     const free = bpFree();
     const sel = boardSel && BOARD_BY_KEY[boardSel];
     let html = `<div class="card board-card">
-        <div class="board-top"><div><small>残りの点</small><b>${fmt(free)}</b></div><div><small>取ったマス</small><b>${Object.keys(state.board).length + 1}/${BOARD.length}</b></div></div>
+        <div class="board-top"><div><small>残りの点</small><b>${fmt(free)}</b></div><div><small>取ったマス</small><b>${Object.keys(state.board).length + 1}/${BOARD.length}</b></div>
+            <div class="bexp"><small>戦って経験を積むと、点と素の力が増える</small>${bar(state.lv >= LV_MAX ? 1 : state.exp / lvExpNeed(state.lv), 'thin exp')}</div></div>
         <div class="board" role="grid">${BOARD.map((n) => {
             const ns = nodeState(n);
             return `<button class="node ${ns} ${n.abil ? 'ab' : 'st-' + n.stat} ${boardSel === n.key ? 'sel' : ''}" data-act="node" data-id="${n.key}" data-key="n${n.key}" aria-label="${n.abil ? esc(ABIL_BY_ID[n.abil].name) : esc(n.desc)}">${nodeLabel(n)}${ns === 'own' || n.key === BOARD_CENTER ? '' : `<i class="cost">${n.cost}</i>`}</button>`;
@@ -600,7 +601,7 @@ function storyNext() {
     renderStory();
 }
 function showAllStory() {
-    const keys = ['start', ...GATES.flatMap((g, i) => ['in' + i, 'out' + i]), 'raid'].filter((k) => state.story[k]);
+    const keys = ['start', 'reg', ...GATES.flatMap((g, i) => ['in' + i, 'out' + i]), 'raid'].filter((k) => state.story[k]);
     showStory(keys);
 }
 
@@ -614,10 +615,12 @@ function openHeroPicker() {
 }
 function renderHeroPicker() {
     const first = !state.hero;
-    morph($('heroDialog'), `${dlgHead('主人公', !first)}<div class="dlg-body">
-        <div class="hero-big">${heroPick ? `<img src="img/people/${heroPick}.webp?v=${APP_VERSION}" alt="">` : ''}</div>
+    morph($('heroDialog'), `${dlgHead(first ? '探索者の登録' : '主人公', !first)}<div class="dlg-body">
+        ${first ? `<div class="hero-say">${personArt('hayase')}<p>探索者証の写真です。あなたはどれですか。</p></div>` : ''}
+        <div class="hero-card"><div class="hero-big">${heroPick ? `<img src="img/people/${heroPick}.webp?v=${APP_VERSION}" alt="">` : ''}</div>
+            <div class="hero-id"><small>迷宮対策室</small><b>探索者証</b><span>ランク ${HUNTER_RANKS[state.hrank]}</span></div></div>
         <div class="hero-grid">${HEROES().map((h) => `<button class="hero-pick ${heroPick === h ? 'sel' : ''}" data-act="heropick" data-id="${h}" aria-pressed="${heroPick === h}" aria-label="主人公 ${h.slice(1)}"><img src="img/people/${h}.webp?v=${APP_VERSION}" alt=""></button>`).join('')}</div>
-        <div class="dlg-foot"><button class="btn primary" data-act="herook">${first ? 'この人で始める' : '決める'}</button></div></div>`);
+        <div class="dlg-foot"><button class="btn primary" data-act="herook">${first ? 'この写真で登録' : '決める'}</button></div></div>`);
 }
 
 // ---------- お知らせ ----------
@@ -697,7 +700,7 @@ function showSyncChoice({ local, remote, first }, done) {
     const when = (t) => { if (!t) return ''; const d = new Date(t); return `${d.getMonth() + 1}月${d.getDate()}日 ${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`; };
     const card = (s, title, act, label) => `<div class="card pick">
         <h3>${title}</h3>
-        ${s ? `<p class="pick-sum">${s.old ? '<span>前の作りの記録</span>' : `<span>ランク ${fmt(s.rank)}</span>${yen(s.yen)}`}</p><p class="muted">${when(s.at)} に保存</p>` : '<p class="muted">読めませんでした</p>'}
+        ${s ? `<p class="pick-sum">${s.old ? '<span>前の作りの記録</span>' : `<span>ランク ${HUNTER_RANKS[s.rank] || 'E'}</span>${yen(s.yen)}`}</p><p class="muted">${when(s.at)} に保存</p>` : '<p class="muted">読めませんでした</p>'}
         <button class="btn ${act === 'remote' ? 'primary' : ''}" data-act="pick" data-id="${act}">${label}</button>
     </div>`;
     const html = `<div class="dlg-head"><h2>${first ? 'つないだ先に記録があります' : 'どちらの記録で続けますか'}</h2></div>
@@ -754,15 +757,17 @@ function drainEvents() {
     while (events.length) {
         const ev = events.shift();
         any = true;
+        if (ev.type === 'rank') {
+            const g = ev.got;
+            toast(`探索者ランク ${HUNTER_RANKS[ev.r]} に認定<br>支給 ${fmt(g.yen)} 円・${ITEM_BY_ID.whet.name} ${g.whet}・${ITEM_BY_ID.awk.name} ${g.awk}`, 'rare');
+            continue;
+        }
         if (ev.type !== 'win') continue;
         const msgs = [];
         if (ev.weapons.length) msgs.push(`${ev.weapons.map((id) => `${esc(WEAPON_BY_ID[id].name)}`).join('・')}を手に入れた`);
         const rare = [...new Set(ev.rares)].filter((id) => ITEM_BY_ID[id].rarity >= 3);
         if (rare.length) msgs.push(`${rare.map((id) => esc(ITEM_BY_ID[id].name)).join('・')}が出た`);
-        if (ev.ups.length) {
-            const r = ev.ups[ev.ups.length - 1];
-            msgs.push(`ランク ${r} になった<br>能力の盤の点 +${ev.ups.length}`);
-        }
+        if (ev.ups.length) msgs.push(`能力の盤の点 +${ev.ups.length}`);
         if (ev.raid) msgs.push(`レイド「${esc(RAIDS[ev.raid.el].name)}」が現れた`);
         if (msgs.length) toast(msgs.join('<br>'), ev.weapons.length || rare.length ? 'rare' : 'good');
     }
@@ -815,6 +820,7 @@ function onAct(btn) {
         case 'abilup': if (abilLvUp(id)) toast(`${esc(ABIL_BY_ID[id].name)}が Lv ${state.abil[id]} になった`, 'good'); break;
         case 'node': boardSel = boardSel === id ? null : id; changed = false; break;
         case 'take': if (takeNode(id)) { const n = BOARD_BY_KEY[id]; if (n.abil) toast(`能力「${esc(ABIL_BY_ID[n.abil].name)}」を覚えた`, 'good'); } break;
+        case 'buyslot': if (buySlot()) toast(`武器の枠が ${state.slots} になった`, 'good'); break;
         case 'deepconv': if (convertDeep()) toast('能力の盤の点が 1 つ増えた', 'good'); break;
         case 'breset': if (confirm('能力の盤をすべて振り直します。点はすべて戻ります。よろしいですか？')) { resetBoard(); boardSel = null; } break;
         case 'craft': { const w = craftWeapon(id); if (w) toast(`${esc(WEAPON_BY_ID[id].name)}を作った`, 'good'); break; }
@@ -880,6 +886,7 @@ function onDialogAct(btn, dialog) {
     if (act === 'heropick') { heroPick = btn.dataset.id; renderHeroPicker(); return; }
     if (act === 'herook') {
         if (!heroPick) return;
+        if (!state.hero) storyOnce('reg');
         state.hero = heroPick;
         dialog.close();
         saveGame(); Sync.touch(); renderAll();
@@ -924,16 +931,20 @@ function tick() {
     if (dt < 600) state.stats.playSec += dt;
     let changed = false;
     if (expireRaids()) { toast('レイドがひとつ消えました'); changed = true; }
-    // オート: 見ている間だけ動く。裏に回っている間や、物語を読んでいる間は止める
-    if (battle && state.auto && !document.hidden && !anyDialogOpen()) {
-        if (now - autoAt >= AUTO_MS) {
-            autoAt = now;
-            if (autoStep()) changed = true;
+    // オート: 裏に回っていても動く。裏では呼ばれる間が空くので、過ぎた時間の分をまとめて動かす。物語などを開いている間は止める
+    if (battle && state.auto && !anyDialogOpen()) {
+        let n = Math.min(AUTO_CATCHUP, Math.floor((now - autoAt) / AUTO_MS));
+        if (n > 0) {
+            autoAt += n * AUTO_MS;
+            while (n-- > 0 && autoStep()) changed = true;
+            if (!battle || battle.over) autoAt = now;
         }
     } else autoAt = now;
+    if (checkRankUp()) changed = true;
     if (drainEvents()) { changed = true; saveGame(); }
-    if (!state.hero && HEROES().length && !anyDialogOpen()) openHeroPicker();
-    else if (pendingStory.length && !anyDialogOpen()) showStory(pendingStory.splice(0));
+    // 最初の話のあとで主人公を選ぶ
+    if (pendingStory.length && !anyDialogOpen()) showStory(pendingStory.splice(0));
+    else if (!state.hero && state.story.start && HEROES().length && !anyDialogOpen()) openHeroPicker();
     if (changed) { renderTop(); renderWork(); }
     if (changed && now - lastViewAt > 400) { lastViewAt = now; renderView(); renderTabs(); }
     else if (now - lastViewAt > 1000) { lastViewAt = now; if (tab === 'raid') renderView(); renderTabs(); }
@@ -970,7 +981,8 @@ function bindEvents() {
     $('storyDialog').addEventListener('cancel', (e) => e.preventDefault());
     $('heroDialog').addEventListener('cancel', (e) => { if (!state.hero) e.preventDefault(); });
     $('settingsBtn').addEventListener('click', () => { renderSettings(); openDialog($('settingsDialog')); });
-    $('syncDialog').addEventListener('close', () => endSyncChoice(null));
+    // 閉じた知らせは遅れて届く。そのあいだに次の問いで開き直していたら、その問いは閉じない
+    $('syncDialog').addEventListener('close', () => { if (!$('syncDialog').open) endSyncChoice(null); });
     $('settingsDialog').addEventListener('close', () => { syncQr = false; });
     $('fileInput').addEventListener('change', async (e) => {
         const f = e.target.files[0];
