@@ -331,7 +331,7 @@ function prepCard(st) {
     const btn = (n) => `<button class="btn sm" data-act="buymed" data-n="${n}" ${state.yen >= p * n && state.meds + n <= MED_MAX ? '' : 'disabled'}>${n} 本 ${yen(p * n)}</button>`;
     return `<div class="card shop-item"><div class="shop-head">${itemIcon('potion')}<div><b>回復薬</b><small>出発ごとに ${st.potions} 本支給・買った分は 1 回 ${MED_CARRY} 本まで</small></div><span class="own">${fmt(state.meds)} 本</span></div>
             <div class="btn-row">${btn(1)}${btn(5)}</div></div>
-        <div class="card shop-item"><div class="shop-head">${itemIcon('shield')}<div><b>探索者保険</b><small>負けたときの治療費 ${fmt(RESCUE_FEE)} 円が 0 に・稼ぎの ${Math.round(INSURE_RATE * 100)}% を払う</small></div><span class="own ${state.insured ? 'on' : ''}">${state.insured ? '加入中' : '未加入'}</span></div>
+        <div class="card shop-item"><div class="shop-head">${itemIcon('shield')}<div><b>探索者保険</b><small>負けたときの治療費 ${fmt(rescueFee())} 円が 0 に・稼ぎの ${Math.round(INSURE_RATE * 100)}% を払う</small></div><span class="own ${state.insured ? 'on' : ''}">${state.insured ? '加入中' : '未加入'}</span></div>
             <div class="btn-row"><button class="btn sm ${state.insured ? '' : 'primary'}" data-act="insure">${state.insured ? '解約する' : '加入する'}</button></div>
             ${state.debt ? `<p class="bad">治療費のツケ ${yen(state.debt)}</p>` : ''}</div>`;
 }
@@ -596,6 +596,15 @@ function composer(who) {
 }
 // 会話を開いたときと送ったときは、いちばん新しいやりとりを見せる
 const scrollChatEnd = () => requestAnimationFrame(() => { const v = $('view'); v.scrollTop = v.scrollHeight; });
+// 会話の上の友好度。段階の名前、次の段階までのゲージ、いまの特典
+function friendBar(who) {
+    const c = state.chat[who], lv = friendLv(who), top = lv >= FRIEND_LV.length - 1;
+    const ratio = top ? 1 : (c.fp - FRIEND_LV[lv]) / (FRIEND_LV[lv + 1] - FRIEND_LV[lv]);
+    const perk = CHAT[who].perk;
+    const pct = (v) => `${Math.round(v * 100)}%`;
+    const perks = lv ? `${perk.label} ${pct(perk.per * lv)}・依頼の報酬の上乗せ ${pct(FRIEND_REWARD * lv)}` : `${FRIEND_NAMES[1]}になると${perk.label}`;
+    return `<span class="friend"><span class="friend-lv">${icon('heart')}<b>${FRIEND_NAMES[lv]}</b></span>${bar(ratio, 'thin')}</span><small class="friend-perk">${esc(perks)}</small>`;
+}
 function renderThread(id) {
     const now = Date.now();
     const head = (name) => `<div class="thread-head"><button class="thread-back" data-act="thread" data-id="">${icon('back')}<span>メッセージ</span></button><div class="thread-name">${name}</div></div>`;
@@ -612,12 +621,14 @@ function renderThread(id) {
         let extra = '';
         if (e.g && open && e.g === open.id) {
             const v = Math.min(goalValue(open), open.n);
-            extra = `<small class="reward">${esc(rewardText(open.reward))}</small>${goalReady(open) ? '' : `<div class="prog">${bar(v / open.n, 'thin')}<small>${fmt(v)}/${fmt(open.n)}</small></div>`}`;
+            extra = `<small class="reward">${esc(rewardText(goalReward(id, open)))}</small>${goalReady(open) ? '' : `<div class="prog">${bar(v / open.n, 'thin')}<small>${fmt(v)}/${fmt(open.n)}</small></div>`}`;
         }
         if (e.r) extra = `<small class="got">${icon('check')}<span>${esc(rewardText(e.r))} を受け取った</span></small>`;
-        return `<div class="bubble-row" ${key}>${personArt(id)}<div class="bubble"><span>${esc(entryText(e))}</span>${extra}</div></div>`;
+        if (e.like) extra = `<small class="like">${icon('heart')}<span>うれしそう</span></small>`;
+        const up = e.up ? `<p class="chat-note up">${icon('heart')}<span>友好度が${FRIEND_NAMES[e.up]}に上がった</span></p>` : '';
+        return up + `<div class="bubble-row" ${key}>${personArt(id)}<div class="bubble"><span>${esc(entryText(e))}</span>${extra}</div></div>`;
     }).join('');
-    return `<div class="thread-wrap">` + head(`${esc(PEOPLE[id].name)}<small>${esc(PEOPLE[id].role)}</small>`) + `<div class="chat">
+    return `<div class="thread-wrap">` + head(`${esc(PEOPLE[id].name)}<small>${esc(PEOPLE[id].role)}</small>${friendBar(id)}`) + `<div class="chat">
         ${c.prior ? `<p class="chat-note">これまでに ${c.prior} 件の依頼を果たした</p>` : ''}${items}</div>
         ${composer(id)}</div>`;
 }
@@ -1082,7 +1093,7 @@ function onAct(btn) {
         case 'breset': if (confirm('訓練をすべてやり直します。素質はすべて戻ります。よろしいですか？')) { resetBoard(); boardSel = null; } break;
         case 'craft': { const w = craftWeapon(id); if (w) toast(`${esc(WEAPON_BY_ID[id].name)}を作った`, 'good'); break; }
         case 'chatreply': chatReply(btn.dataset.who, Number(id)); scrollChatEnd(); break;
-        case 'goal': { const g = chatReport(btn.dataset.who); scrollChatEnd(); if (g) toast(`依頼「${esc(g.title)}」を達成<br>${esc(rewardText(g.reward))}`, 'good'); break; }
+        case 'goal': { const g = chatReport(btn.dataset.who); scrollChatEnd(); if (g) toast(`依頼「${esc(g.title)}」を達成<br>${esc(rewardText(g.got))}`, 'good'); break; }
         case 'story': showAllStory(); changed = false; break;
         default: changed = false;
     }
