@@ -745,3 +745,44 @@ h3.sub { font-size: 13px; color: var(--muted); margin: 14px 0 6px; font-weight: 
 .news-hp b { min-width: 3.5em; text-align: right; }
 /* 戦いの全画面では通知を敵の絵の上に出す */
 body:has(#app.full) .toast { bottom: auto; top: calc(140px + env(safe-area-inset-top)); }
+
+/* 図鑑 */
+.dex-top { display: flex; flex-direction: column; gap: 8px; padding: 14px; margin-bottom: 6px; border-radius: 16px; background: var(--panel); box-shadow: var(--shadow); }
+.dex-num { display: flex; align-items: baseline; justify-content: space-between; }
+.dex-top small { color: var(--muted); font-size: 13px; }
+.dex-top b { font-size: 26px; color: var(--accent); }
+.dex-top b span { font-size: 15px; color: var(--muted); font-weight: 400; }
+.dex-top .bar { flex: none; }
+.dex-top .bar i { background: var(--accent); }
+.dex-sec { margin-top: 12px; }
+.dex-h { display: flex; align-items: center; gap: 8px; font-size: 14px; margin: 0 2px 6px; }
+.dex-h small { color: var(--muted); font-weight: 400; }
+.dex-h .ic { width: 16px; height: 16px; color: var(--good); }
+.dex-sec.done .tile { border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); }
+
+/* 設定 */
+.set { display: flex; flex-direction: column; }
+.set-me { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border: none; border-radius: 16px; background: var(--panel); box-shadow: var(--shadow); text-align: left; }
+.set-me .face { width: 56px; height: 56px; border-radius: 14px; flex-shrink: 0; }
+.set-me > span { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.set-me b { font-size: 17px; overflow-wrap: anywhere; }
+.set-me small { color: var(--muted); font-size: 13px; }
+.set-me > .ic, .set-row > .ic:last-child { width: 18px; height: 18px; color: var(--muted); flex-shrink: 0; }
+.set-h { font-size: 12.5px; color: var(--muted); font-weight: 700; margin: 18px 14px 6px; }
+.set-group { background: var(--panel); border-radius: 16px; overflow: hidden; box-shadow: var(--shadow); }
+.set-group + .set-group { margin-top: 14px; }
+.set-group > * + * { border-top: 1px solid var(--line); }
+.set-row { width: 100%; display: flex; align-items: center; gap: 12px; min-height: 50px; padding: 8px 14px; border: none; background: none; text-align: left; font-size: 15px; }
+.set-row:hover { background: var(--panel2); }
+.set-row > span:nth-child(2) { flex: 1; min-width: 0; }
+.set-row small { color: var(--muted); font-size: 13px; }
+.set-row.danger { color: var(--bad); }
+.set-ic { width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center; background: var(--c); color: #fff; flex-shrink: 0; }
+.set-ic .ic { width: 17px; height: 17px; }
+.set-pad { padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; }
+.set-pad .seg { margin: 0; }
+.set-pad .seg button.sel { background: var(--accent); color: #fff; }
+.set-pad .sync-st { margin: 0; }
+.set-pad textarea { width: 100%; padding: 8px 10px; border: 1.5px solid var(--line); border-radius: 10px; background: var(--tile); color: var(--text); resize: vertical; }
+.set-pad .btn { align-self: flex-end; }
+.set-note { color: var(--muted); font-size: 12.5px; margin: 6px 14px 0; }
