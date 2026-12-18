@@ -479,12 +479,26 @@ test('鍛冶と目標: 素材で武器を作り、目標の報酬を受け取れ
         const n0 = state.weapons.length;
         document.querySelector('[data-act=craft][data-id=' + w.id + ']').click();
         eq(state.weapons.length, n0 + 1, '作った');
-        state.lv = 100; openApp('msg'); ok(document.querySelector('[data-act=thread][data-id=hayase] .badge'), '報告できる数'); document.querySelector('[data-act=thread][data-id=hayase]').click();
+        state.lv = 100; state.story.reg = true; state.chat = {};
+        eq(chatTick(Date.now()).join(), 'hayase', '出会った人からあいさつが届く');
+        openApp('msg'); ok(document.querySelector('[data-act=thread][data-id=hayase] .badge'), '読んでいない数'); document.querySelector('[data-act=thread][data-id=hayase]').click();
+        eq(state.chat.hayase.unread, 0, '開くと読んだことになる');
+        eq(document.querySelectorAll('[data-act=chatreply]').length, 2, 'あいさつの返事は 2 つから選ぶ');
+        document.querySelector('[data-act=chatreply][data-id="1"]').click();
+        eq(state.chat.hayase.log.length, 3, '返事と相手の返事が残る');
+        ok(!chatTick(Date.now()).length, '返事のすぐあとには依頼は来ない');
+        state.chat.hayase.next = 0; chatTick(Date.now()); renderView();
+        eq(state.chat.hayase.goal, 'power500', '依頼は 1 件ずつ、進んでいるものから');
         const y = state.yen;
-        document.querySelector('[data-act=goal][data-id=power500]').click();
+        document.querySelector('[data-act=goal][data-who=hayase]').click();
         ok(state.goals.power500 && state.yen > y, '受け取った');
-        ok(document.querySelector('[data-key=gd-power500] .mine'), '報告とお礼が会話に残る');
+        ok(document.querySelector('.bubble-row.mine') && document.querySelector('.got'), '報告とお礼が会話に残る');
+        eq(state.chat.hayase.goal, null, '次の依頼は少しあとに届く');
         ok(!claimGoal('power500'), '二度は受け取れない');
+        state.chat.hayase.talkAt = 0; state.chat.hayase.next = Date.now() + 1e6; chatTick(Date.now());
+        ok(Number.isInteger(state.chat.hayase.talk), '依頼のあいだに雑談が届く');
+        const back = mergeState(JSON.parse(JSON.stringify(state)));
+        eq(JSON.stringify(back.chat), JSON.stringify(state.chat), '会話は保存して戻せる');
     `);
 });
 
@@ -807,8 +821,9 @@ if (process.env.SHOTS) {
                 await run(`$('heroDialog').close(); state.hero = 'h1'; state.name = 'テスト';`);
                 await run(`closeBattle(); full = false; state.hrank = 2; state.offers = []; makeOffer(); openApp('account');`); await sleep(150); await shot(`${tag}-${theme}-office`);
                 await run(`openApp('msg'); msgThread = 'offer'; renderView();`); await sleep(150); await shot(`${tag}-${theme}-offer`);
-                await run(`GOALS.filter(g => g.who === 'hayase').slice(0, 2).forEach((g, i) => { state.goals[g.id] = 1000 + i; }); msgThread = 'hayase'; renderView(); scrollChatEnd();`); await sleep(150); await shot(`${tag}-${theme}-thread`);
-                await run(`msgThread = 'kuga'; renderView();`); await sleep(150); await shot(`${tag}-${theme}-thread2`);
+                await run(`state.chat = {}; state.story.reg = true; const t0 = Date.now() - 1e6; chatTick(t0); chatReply('hayase', 0, t0 + 10); state.chat.hayase.next = 0; chatTick(t0 + 20); chatReport('hayase', t0 + 30); state.chat.hayase.next = 0; state.chat.hayase.talkAt = 0; chatTick(t0 + 40); chatReply('hayase', 1, t0 + 50); state.chat.hayase.next = 0; state.chat.hayase.talkAt = 0; chatTick(t0 + 60); state.chat.hayase.talkAt = 0; state.chat.hayase.talk = null; chatTick(t0 + 70); msgThread = 'hayase'; renderView(); scrollChatEnd();`); await sleep(150); await shot(`${tag}-${theme}-thread`);
+                await run(`state.story.out1 = true; chatTick(Date.now()); msgThread = 'kanamura'; renderView();`); await sleep(150); await shot(`${tag}-${theme}-thread2`);
+                await run(`msgThread = null; renderView();`); await sleep(150); await shot(`${tag}-${theme}-threads`);
                 await run(`startFrom({ kind: 'exam', r: 3 }); for (let i = 0; i < 2; i++) act('attack'); renderAll();`); await sleep(150); await shot(`${tag}-${theme}-exam`);
                 await run(`battle.enemy.hp = 1; act('attack'); renderAll();`); await sleep(350); await shot(`${tag}-${theme}-pass`);
             }

@@ -1,7 +1,7 @@
 // ゲームの中身: 状態・戦い・落とし物・レイド・武器の強化・保存
 'use strict';
 
-const APP_VERSION = '3.13';
+const APP_VERSION = '3.14';
 const SAVE_VERSION = 2;
 const AUTO_MS = 600;           // オートで 1 回動くまでの間
 const AUTO_CATCHUP = 6000;     // 裏に回っていた分をまとめて動かす上限の回数
@@ -41,6 +41,7 @@ function makeDefault() {
         auto: false, hero: '', name: '',
         story: {},
         goals: {},
+        chat: {},
         stats: { kills: 0, stages: 0, raids: 0, rare: 0, playSec: 0, started: Date.now() },
         settings: { theme: 'auto' },
         lastTick: Date.now(),
@@ -823,6 +824,7 @@ function goalValue(g) {
         case 'arms': return Object.keys(state.dex).length;
         case 'uncap': return state.weapons.filter((w) => w.star >= STAR_MAX).length;
         case 'kill': return state.stats.kills;
+        case 'fame': return hunterRank();
         default: return 0;
     }
 }
@@ -838,6 +840,87 @@ function claimGoal(id) {
     });
     return g;
 }
+
+// ---------- メッセージ ----------
+// 人ごとの会話。log は届いた順のやりとり、goal はいま頼まれている依頼（1 人に 1 件）、talk は返事を待っている雑談（'greet' は最初のあいさつ）
+const CHAT_LOG_MAX = 80;
+const CHAT_GOAL_WAIT = [60, 180];      // 報告してから次の依頼が届くまでの秒数
+const CHAT_TALK_WAIT = [15, 30];       // 雑談のあいだの分数
+const CHAT_FIRST_TALK = [5, 10];       // 出会ってから最初の雑談までの分数
+function chatPush(c, e) {
+    c.log.push(e);
+    if (c.log.length > CHAT_LOG_MAX) c.log.splice(0, c.log.length - CHAT_LOG_MAX);
+}
+function meet(who, now) {
+    const c = { log: [], unread: 1, goal: null, next: 0, talk: 'greet', talkAt: now + rnd(...CHAT_FIRST_TALK) * 60000, used: [],
+        prior: GOALS.filter((g) => g.who === who && state.goals[g.id]).length };
+    chatPush(c, { t: now, text: CHAT[who].greet[0] });
+    state.chat[who] = c;
+}
+// 次に頼む依頼。種類ごとのまだ果たしていない最初の依頼のうち、いちばん進んでいるもの
+function nextGoalFor(who) {
+    let best = null, bestR = -1;
+    const seen = new Set();
+    for (const g of GOALS) {
+        if (g.who !== who || state.goals[g.id] || seen.has(g.type)) continue;
+        seen.add(g.type);
+        const r = Math.min(1, goalValue(g) / g.n);
+        if (r > bestR) { best = g; bestR = r; }
+    }
+    return best;
+}
+// 時間で届くメッセージ。返り値: メッセージが届いた人
+function chatTick(now) {
+    const got = [];
+    for (const [who, def] of Object.entries(CHAT)) {
+        if (!state.chat[who]) {
+            if (state.story[def.meet]) { meet(who, now); got.push(who); }
+            continue;
+        }
+        const c = state.chat[who];
+        if (c.talk === 'greet') continue;
+        if (!c.goal && now >= c.next) {
+            const g = nextGoalFor(who);
+            if (g) { c.goal = g.id; chatPush(c, { t: now, g: g.id }); c.unread++; got.push(who); continue; }
+            c.next = now + 600000;
+        }
+        if (c.talk === null && now >= c.talkAt) {
+            let free = def.talks.map((_, i) => i).filter((i) => !c.used.includes(i));
+            if (!free.length) { c.used = c.used.slice(-1); free = def.talks.map((_, i) => i).filter((i) => !c.used.includes(i)); }
+            const i = pick(free);
+            c.talk = i; c.used.push(i);
+            chatPush(c, { t: now, text: def.talks[i][0] }); c.unread++; got.push(who);
+        }
+    }
+    return got;
+}
+// 雑談やあいさつに返事をする。i は選んだ返事の番号
+function chatReply(who, i, now = Date.now()) {
+    const c = state.chat[who];
+    if (!c || c.talk === null) return false;
+    const pair = (c.talk === 'greet' ? CHAT[who].greet[1] : CHAT[who].talks[c.talk][1])[i];
+    if (!pair) return false;
+    chatPush(c, { t: now, me: 1, text: pair[0] });
+    chatPush(c, { t: now + 1, text: pair[1] });
+    if (c.talk === 'greet') c.next = now + 20000;
+    c.talk = null;
+    c.talkAt = now + rnd(...CHAT_TALK_WAIT) * 60000;
+    return true;
+}
+// 頼まれている依頼を報告する。返り値: 果たした依頼
+function chatReport(who, now = Date.now()) {
+    const c = state.chat[who];
+    const g = c && c.goal && claimGoal(c.goal);
+    if (!g) return null;
+    chatPush(c, { t: now, me: 1, g: g.id });
+    chatPush(c, { t: now + 1, text: pick(CHAT[who].thanks), r: g.reward });
+    c.goal = null;
+    c.next = now + rnd(...CHAT_GOAL_WAIT) * 1000;
+    return g;
+}
+const chatGoal = (who) => (state.chat[who] && state.chat[who].goal ? GOAL_BY_ID[state.chat[who].goal] : null);
+// 会話の一覧の数字: 読んでいないメッセージ。なければ報告できる依頼
+const chatBadge = (who) => { const c = state.chat[who]; return !c ? 0 : c.unread || (chatGoal(who) && goalReady(chatGoal(who)) ? 1 : 0); };
 
 // ---------- 保存 ----------
 function serialize() {
@@ -932,6 +1015,16 @@ function mergeState(p) {
     s.name = cleanName(p.name);
     Object.keys(obj(p.story)).forEach((k) => { if (STORY[k]) s.story[k] = true; });
     Object.entries(obj(p.goals)).forEach(([id, v]) => { if (GOAL_BY_ID[id]) s.goals[id] = Number.isFinite(v) && v > 0 ? v : true; });
+    Object.entries(obj(p.chat)).forEach(([who, c]) => {
+        if (!CHAT[who] || !c || typeof c !== 'object') return;
+        const reward = (r) => Object.fromEntries(Object.entries(obj(r)).filter(([k, v]) => (k === 'yen' || ITEM_BY_ID[k]) && num(v) > 0).map(([k, v]) => [k, num(v)]));
+        const log = (Array.isArray(c.log) ? c.log : []).filter((e) => e && num(e.t) > 0 && (typeof e.text === 'string' || GOAL_BY_ID[e.g])).slice(-CHAT_LOG_MAX)
+            .map((e) => Object.assign({ t: e.t }, e.me ? { me: 1 } : {}, typeof e.text === 'string' ? { text: e.text.slice(0, 200) } : { g: e.g }, e.r ? { r: reward(e.r) } : {}));
+        const goal = GOAL_BY_ID[c.goal] && GOAL_BY_ID[c.goal].who === who && !s.goals[c.goal] ? c.goal : null;
+        const talk = c.talk === 'greet' ? 'greet' : Number.isInteger(c.talk) && CHAT[who].talks[c.talk] ? c.talk : null;
+        s.chat[who] = { log, unread: Math.floor(num(c.unread)), goal, next: num(c.next), talk, talkAt: num(c.talkAt),
+            used: (Array.isArray(c.used) ? c.used : []).filter((i) => Number.isInteger(i) && CHAT[who].talks[i]), prior: Math.floor(num(c.prior)) };
+    });
     const st = obj(p.stats);
     ['kills', 'stages', 'raids', 'rare', 'playSec'].forEach((k) => { s.stats[k] = num(st[k]); });
     s.stats.started = num(st.started, s.stats.started);

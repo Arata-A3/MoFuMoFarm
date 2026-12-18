@@ -16,6 +16,7 @@ TOP_PAD = 0.12  # 頭の上の余白（絵の高さに対する割合）
 SHEETS = [
     {'id': 'heroes', 'cols': 3, 'rows': 3, 'names': ['h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'h7', 'h8', 'h9']},
     {'id': 'npcs', 'cols': 2, 'rows': 2, 'names': ['hayase', 'kuga', 'miyauchi', 'voice'], 'soft': ['voice']},
+    {'id': 'npcs2', 'cols': 2, 'rows': 2, 'names': ['kanamura', 'shinomiya', 'hinata', 'onodera']},
 ]
 
 
