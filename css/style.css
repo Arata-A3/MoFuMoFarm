@@ -89,6 +89,16 @@ b, .money b, small { font-variant-numeric: tabular-nums; }
 .wtile.buy.locked { border-color: var(--line); color: var(--muted); text-align: center; padding: 6px; cursor: default; }
 .prep-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
 .prep-row .btn-row { margin: 0; }
+.hrank .fame { font-style: normal; font-size: 10px; font-weight: 400; color: var(--muted); margin-left: 4px; }
+.rank-pair { display: flex; gap: 20px; margin: 4px 0 8px; }
+.rank-pair > div { display: flex; flex-direction: column; }
+.rank-pair small { font-size: 11px; color: var(--muted); }
+.rank-pair .hrank { font-size: 22px; }
+.talk { display: flex; gap: 10px; align-items: flex-start; margin: 6px 0; }
+.talk > .face { width: 40px; height: 40px; border-radius: 8px; flex-shrink: 0; }
+.talk p { margin: 0; min-width: 0; }
+.talk small { display: block; font-size: 11px; color: var(--muted); }
+.row.goal > svg.ic { width: 28px; height: 28px; flex-shrink: 0; color: var(--accent, currentColor); }
 .bexp { flex: 1 1 100%; display: flex; flex-direction: column; gap: 3px; }
 .bexp small { font-size: 11px; color: var(--muted); }
 .icon-btn { width: 40px; height: 40px; display: grid; place-items: center; border: none; border-radius: 10px; background: none; flex-shrink: 0; }

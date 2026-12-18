@@ -285,7 +285,7 @@ const SLOT_MAX = 10;
 const slotCost = (n) => Math.round(3000 * Math.pow(4, n - SLOT_MIN));
 const permitMax = (hrank) => Math.min(SLOT_MAX, SLOT_MIN + 1 + hrank);
 const permitRank = (n) => Math.max(0, n - SLOT_MIN - 1); // n 本の許可を申請できるランク
-// 探索者ランク。越えたゲートの格で決まる。上がると支給がある
+// 探索者ランク。公認ランクは昇格試験で上がり、上がると支給がある。世間の噂のランクは越えたゲートの格で決まる
 const HUNTER_RANKS = ['E', 'D', 'C', 'B', 'A', 'S', 'SS'];
 const RANK_REWARD = [null,
     { yen: 30000, whet: 2, awk: 2 },
@@ -294,6 +294,29 @@ const RANK_REWARD = [null,
     { yen: 5000000, whet: 10, awk: 10 },
     { yen: 20000000, whet: 15, awk: 15 },
     { yen: 80000000, whet: 25, awk: 25 }];
+// 昇格試験。公認ランクは対策室の試験に合格したときだけ上がる
+// bag: 打ち込み台を決まったターンのうちに壊す。duel: 試験官と 1 対 1。どちらも薬局の回復薬は持ち込めない
+const EXAMS = [null,
+    { name: '打ち込み台', shape: 'dummy', kind: 'bag', turns: 10 },
+    { name: '鋼の打ち込み台', shape: 'dummy', kind: 'bag', turns: 10 },
+    { name: '試験官 真壁', shape: 'knight', kind: 'duel', turns: 30 },
+    { name: '上級試験官 鷲尾', shape: 'knight', kind: 'duel', turns: 30 },
+    { name: '特級試験官 御影', shape: 'knight', kind: 'duel', turns: 30 },
+    { name: '連盟の審査官', shape: 'knight', kind: 'duel', turns: 30 }];
+// 試験の強さ。1 つ下のランクのゲートの主と同じくらい
+const examD = (r) => gateD(GATES.findIndex((g) => g.rank === HUNTER_RANKS[r - 1]), FLOORS);
+const EXAM_BAG_HP = 2.5;    // 打ち込み台の体力（その階の敵の何体分か）
+const EXAM_DUEL_HP = 5;
+// 周りの対応。世間の噂のランクで街の人の扱いが、公認ランクで対策室の扱いが変わる
+const FAME_SELL = 0.04;     // 噂のランク 1 つごとの、買取の上乗せ
+const FAME_MED = 0.05;      // 噂のランク 1 つごとの、薬局の値引き
+const RANK_FEE = 0.1;       // 公認ランク 1 つごとの、緊急討伐の依頼料の上乗せ
+// 指名の依頼。名が売れると、企業や役所から名指しで掃討を頼まれる
+const CLIENTS = ['警視庁 生活安全課', '湾岸製鉄', '大学病院の理事会', 'テレビ局の取材班', '首都圏鉄道', '区役所の防災課', '海運組合', '不動産の管理会社'];
+const OFFER_MAX = 3;
+const OFFER_TIME = 2 * 60 * 60;  // 受けられる時間（秒）
+const offerChance = (fame) => (fame >= 1 ? 0.03 + 0.02 * fame : 0);
+const offerYen = (d, fame) => Math.round(stageYen(d) * (10 + 3 * fame));
 const ABIL_SLOTS = 2;
 // 回復薬。対策室から出発のたびにランクに応じて支給される。足りない分は薬局で買って持ち込む
 const potionSupply = (hrank) => 2 + Math.floor(hrank / 2);
@@ -383,7 +406,7 @@ const PEOPLE = {
     miyauchi: { name: '宮内', role: '買取屋', hair: '#9aa0a6', coat: '#5a6b4a' },
     voice: { name: '声', unknown: true },
 };
-// 'start' 最初、'reg' 登録のあと、'in{g}' ゲートに初めて入る、'out{g}' 5 階を越えた、'raid' 初めてのレイド
+// 'start' 最初、'reg' 登録のあと、'in{g}' ゲートに初めて入る、'out{g}' 5 階を越えた、'exam' 初めての昇格試験、'offer' 初めての指名、'raid' 初めてのレイド
 const STORY = {
     start: [
         ['me', '帰り道、駅前の地下道に入ったとたん、足もとが崩れた。'],
@@ -395,7 +418,7 @@ const STORY = {
     ],
     reg: [
         ['hayase', '{name}さん、登録しました。ランクは E からです。'],
-        ['hayase', 'ランクは、越えたゲートの格で決まります。強い人ほど、上のランクに認められる。それだけです。'],
+        ['hayase', '世間は、越えたゲートを見てあなたのランクを勝手に噂します。でも公認のランクは、対策室の昇格試験に受かった人にしか出しません。'],
         ['hayase', '病院の適合検査の結果も届いています。あなたの素質を測ったものです。'],
         ['hayase', '素質をどう伸ばすかは、あなたの訓練しだいです。戦って経験を積むほど、目覚める素質も増えます。'],
         ['hayase', '武器の携行許可は 3 本から。回復薬は出発のたびに支給します。足りなければ薬局で買ってください。'],
@@ -406,7 +429,7 @@ const STORY = {
         ['me', '駅前の地下道。すべてはここから始まった。'],
     ],
     out0: [
-        ['hayase', '本当に倒すなんて。ランクの見直しを申請しておきます。'],
+        ['hayase', '本当に倒すなんて。昇格試験を受けてみてください。対策室で待っています。'],
         ['miyauchi', '素材は買い取るよ。命を張った分くらいは払うさ。'],
         ['miyauchi', '拾った素材は鍛冶に回せば武器になる。上限を超えて鍛えることもできるよ。'],
     ],
@@ -434,8 +457,33 @@ const STORY = {
         ['hayase', 'ゲートの発生が止まりました。……でも、深淵の底はまだ続いています。'],
         ['me', 'もっと深く。もっと強く。'],
     ],
+    exam: [
+        ['hayase', '昇格試験です。下のランクは打ち込み台、上は試験官との 1 対 1 になります。'],
+        ['hayase', '回復薬は支給の分だけ。負けても治療費はいりません。何度でも受けられます。'],
+    ],
+    offer: [['miyauchi', '名指しの依頼が来たって？ 名が売れてきた証拠だよ。']],
     raid: [['miyauchi', '大物が出たね。ひとりで削り切れなくても、傷は残る。何度でも挑みな。']],
 };
+
+// 街の人の声。f は噂のランク、o は公認ランク、R はランクの名前
+function talkLine(f, o) {
+    const R = HUNTER_RANKS;
+    if (f > o) return f - o >= 2
+        ? ['kuga', `世間じゃお前を ${R[f]} ランクだと思ってる。公認が ${R[o]} のままじゃ、仕事を取りこぼすぞ。`]
+        : ['hayase', `{name}さん、${R[f]} ランク相当だと噂になっています。公認には昇格試験を受けてください。`];
+    if (o > f) return o - f >= 2
+        ? ['miyauchi', `公認 ${R[o]} だって？ そのわりに、越えたゲートは ${R[f]} 止まりじゃないか。肩書きだけじゃ色は付けないよ。`]
+        : ['kuga', `公認は ${R[o]} か。肩書きに見合うゲートを越えてこい。`];
+    return [
+        ['miyauchi', '新人さんだね。名が売れるまでは、買い取りもそれなりだよ。'],
+        ['kuga', '最近、{name}って名前を聞くようになった。'],
+        ['hayase', '{name}さん宛ての問い合わせが増えています。'],
+        ['miyauchi', '{name}さんの素材なら、色を付けて買い取るよ。'],
+        ['kuga', 'お前の噂で、街の探索者がみんな浮き足立ってる。'],
+        ['hayase', '各国から、{name}さんへの指名が止まりません。'],
+        ['miyauchi', '{name}さんが来ると、店の前に人だかりができるんだ。'],
+    ][f];
+}
 
 // ---------- 目標 ----------
 // 依頼。対策室などからの依頼で、果たすと依頼料などが払われる。who は依頼主

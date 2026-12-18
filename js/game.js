@@ -1,7 +1,7 @@
 // ゲームの中身: 状態・戦い・落とし物・レイド・武器の強化・保存
 'use strict';
 
-const APP_VERSION = '2.6';
+const APP_VERSION = '2.7';
 const SAVE_VERSION = 2;
 const AUTO_MS = 600;           // オートで 1 回動くまでの間
 const AUTO_CATCHUP = 6000;     // 裏に回っていた分をまとめて動かす上限の回数
@@ -37,6 +37,7 @@ function makeDefault() {
         cleared: GATES.map(() => 0), deepMax: 0,
         sel: { kind: 'gate', g: 0, f: 1 },
         raids: [], raidSeq: 0,
+        offers: [], offerSeq: 0,
         auto: false, hero: '', name: '',
         story: {},
         goals: {},
@@ -72,7 +73,9 @@ function marketRate(id, t = Date.now()) {
     h = (h ^ (h >>> 15)) >>> 0; h = Math.imul(h, 2246822519) >>> 0; h = (h ^ (h >>> 13)) >>> 0;
     return Math.round(70 + (h % 71)) / 100;
 }
-const sellPrice = (id) => Math.max(1, Math.round(ITEM_BY_ID[id].sell * marketRate(id)));
+const sellPrice = (id) => Math.max(1, Math.round(ITEM_BY_ID[id].sell * marketRate(id) * (1 + FAME_SELL * hunterRank())));
+// 薬局の値段。名が売れると安くしてくれる
+const medPrice = () => Math.round(MED_PRICE * (1 - FAME_MED * hunterRank()));
 function sellItem(id, n) {
     n = Math.min(n, have(id));
     if (n <= 0) return 0;
@@ -101,9 +104,10 @@ function injuryNow(t = Date.now()) {
 const injuryLeftSec = (t = Date.now()) => (state.hurtAt ? Math.max(0, INJURY_TIME - (t - state.hurtAt) / 1000) : 0);
 // 薬局で回復薬を買う
 function buyMed(n) {
-    n = Math.min(n, MED_MAX - state.meds, Math.floor(state.yen / MED_PRICE));
+    const p = medPrice();
+    n = Math.min(n, MED_MAX - state.meds, Math.floor(state.yen / p));
     if (n <= 0) return 0;
-    state.yen -= MED_PRICE * n;
+    state.yen -= p * n;
     state.meds += n;
     return n;
 }
@@ -276,19 +280,20 @@ function gainExp(n) {
     if (state.lv >= LV_MAX) state.exp = 0;
     return ups;
 }
-// 探索者ランク: 越えたゲートのうち、いちばん格の高いものの 1 つ上
+// 世間の噂のランク: 越えたゲートのうち、いちばん格の高いものの 1 つ上
 function hunterRankOf(cleared) {
     let r = 0;
     GATES.forEach((g, i) => { if ((cleared[i] || 0) >= FLOORS) r = Math.max(r, HUNTER_RANKS.indexOf(g.rank) + 1); });
     return Math.min(HUNTER_RANKS.length - 1, r);
 }
 const hunterRank = () => hunterRankOf(state.cleared);
-// ランクが上がっていたら支給を受け取る。返り値: 上がったランク（なければ 0）
-function checkRankUp() {
-    const r = hunterRank();
-    if (r <= state.hrank) return 0;
-    const got = { yen: 0, whet: 0, awk: 0 };
-    for (let i = state.hrank + 1; i <= r; i++) Object.keys(got).forEach((k) => { got[k] += RANK_REWARD[i][k]; });
+// 次に受けられる昇格試験のランク（もう上がなければ 0）
+const nextExam = () => (state.hrank + 1 < HUNTER_RANKS.length ? state.hrank + 1 : 0);
+// 昇格試験に受かって、公認ランクが 1 つ上がる。支給を受け取る
+function promote() {
+    const r = nextExam();
+    if (!r) return 0;
+    const got = RANK_REWARD[r];
     state.hrank = r;
     state.yen += got.yen;
     addItem('whet', got.whet);
@@ -378,21 +383,31 @@ function questInfo(q) {
         const gate = GATES[(q.n - 1) % GATES.length];
         return { name: `深層 ${q.n} 階`, gate, d: deepD(q.n), boss: q.n % 5 === 0, el: gate.el, deep: true };
     }
+    if (q.kind === 'exam') {
+        const exam = EXAMS[q.r];
+        return exam ? { name: `昇格試験 ${HUNTER_RANKS[q.r]} ランク`, d: examD(q.r), el: null, exam } : null;
+    }
     const r = findRaid(q.rid);
     return r ? { name: RAIDS[r.el].name, d: r.d, el: r.el, raid: r } : null;
 }
 function questOpen(q) {
     if (q.kind === 'gate') return q.g >= 0 && q.g < GATES.length && floorOpen(q.g, q.f);
     if (q.kind === 'deep') return deepOpen() && q.n >= 1 && q.n <= state.deepMax + 1;
+    if (q.kind === 'exam') return q.r > 0 && q.r === nextExam();
     const r = findRaid(q.rid);
     return !!r && raidHp(r) > 0;
 }
-const sameQuest = (a, b) => a && b && a.kind === b.kind && a.g === b.g && a.f === b.f && a.n === b.n && a.rid === b.rid;
+const sameQuest = (a, b) => a && b && a.kind === b.kind && a.g === b.g && a.f === b.f && a.n === b.n && a.rid === b.rid && a.r === b.r;
 
 function makeEnemy(info, wave) {
     if (info.raid) {
         const r = info.raid;
         return { name: RAIDS[r.el].name, shape: RAIDS[r.el].shape, el: r.el, hp: raidHp(r), maxHp: r.maxHp, atk: Math.round(enemyAtk(r.d) * RAID_ATK_MUL), ct: 0, ctMax: 3, boss: true, raid: true };
+    }
+    if (info.exam) {
+        const x = info.exam, bag = x.kind === 'bag';
+        const hp = Math.round(enemyHp(info.d) * (bag ? EXAM_BAG_HP : EXAM_DUEL_HP));
+        return { name: x.name, shape: x.shape, el: null, hp, maxHp: hp, atk: bag ? 0 : Math.round(enemyAtk(info.d) * BOSS_ATK), ct: 0, ctMax: 3, boss: true, exam: true, bag };
     }
     const boss = info.boss && wave === WAVES - 1;
     const [name, shape] = boss ? info.gate.boss : pick(info.gate.enemies);
@@ -417,7 +432,7 @@ function startQuest(q, keepSession = false) {
     state.sel = { ...q };
     if (!keepSession || !session || !sameQuest(session.q, q)) session = { q: { ...q }, clears: 0, got: {}, weapons: {}, yen: 0, exp: 0, rares: 0 };
     battle = {
-        q: { ...q }, info, st, wave: 0, waves: info.raid ? 1 : WAVES,
+        q: { ...q }, info, st, wave: 0, waves: info.raid || info.exam ? 1 : WAVES,
         enemy: makeEnemy(info, 0),
         php: hp, pmax: hp, charge: 0, cd: {}, potions: st.potions, medUsed: 0,
         buffs: {}, ebuffs: {}, turn: 1, log: [], over: null,
@@ -425,7 +440,9 @@ function startQuest(q, keepSession = false) {
     };
     if (q.kind === 'gate') storyOnce('in' + q.g);
     if (q.kind === 'raid') storyOnce('raid');
-    logB(`${info.name}に入った`);
+    if (q.kind === 'exam') storyOnce('exam');
+    logB(info.exam ? `${info.name}を始める` : `${info.name}に入った`);
+    if (info.exam) logB(info.exam.kind === 'bag' ? `${info.exam.turns} ターンのうちに壊せば合格` : `${info.exam.turns} ターンのうちに倒せば合格`);
     if (inj > 0) logB(`けがで体力 -${Math.round(inj * 100)}%`, 'hurt');
     if (info.raid && evacuating(info.raid)) logB(`避難誘導中。思うように戦えない  攻撃 -${Math.round(EVAC_CUT * 100)}%`, 'hurt');
     logB(`${battle.enemy.name}が現れた`);
@@ -493,6 +510,7 @@ const fmtN = (n) => Math.floor(n).toLocaleString('ja-JP');
 
 function enemyTurn() {
     const b = battle, e = b.enemy;
+    if (e.bag) return;
     e.ct++;
     const special = e.ct >= e.ctMax;
     if (special) e.ct = 0;
@@ -521,7 +539,7 @@ function onKill() {
     state.stats.kills++;
     logB(`${e.name}を倒した`, 'win');
     const gotBefore = { ...b.got };
-    if (!info.raid) {
+    if (info.gate) {
         const g = info.gate.index;
         if (chance(DROP.common)) addGot(matId(g, 0), rndInt(2, 4));
         if (chance(DROP.uncommon)) addGot(matId(g, 1), 1);
@@ -544,10 +562,16 @@ function addGot(id, n) {
 function win() {
     const b = battle, info = b.info, q = b.q;
     b.over = 'win';
+    if (info.exam) {
+        b.rankUp = promote();
+        logB(`合格  公認ランク ${HUNTER_RANKS[b.rankUp]}`, 'win');
+        return;
+    }
     let mulYen = 1, mulExp = 1;
     if (info.raid) {
         const r = info.raid;
-        mulYen = mulExp = 6;
+        mulYen = 6 * (1 + RANK_FEE * state.hrank);
+        mulExp = 6;
         addGot('frag_' + r.el, rndInt(2, 4));
         if (chance(RAID_CORE)) addGot('core_' + r.el, 1);
         if (chance(RAID_WEAPON)) b.weapons.push('r_' + r.el);
@@ -581,7 +605,6 @@ function win() {
         state.cleared[q.g] = q.f;
         if (q.f === FLOORS) storyOnce('out' + q.g);
     }
-    b.rankUp = checkRankUp();
     if (q.kind === 'deep' && q.n > state.deepMax) state.deepMax = q.n;
     // 続けて回した分のまとめ
     if (session) {
@@ -595,11 +618,22 @@ function win() {
     logB(`クリア  ${fmtN(b.yen)} 円  経験 ${fmtN(b.exp)}`, 'win');
     if (b.premium) logB(`保険料  -${fmtN(b.premium)} 円`);
     if (b.repay) logB(`治療費のツケ  -${fmtN(b.repay)} 円`);
+    if (q.kind === 'gate') b.offer = finishOffer(q);
     if (!info.raid) b.raid = maybeSpawnRaid();
+    if (!info.raid && !b.offer) b.newOffer = maybeOffer();
     events.push({ type: 'win', q: { ...q }, rares: b.rares.slice(), weapons: b.weapons.slice(), ups: b.ups.slice(), raid: b.raid || null });
+}
+// 昇格試験に落ちた。治療費もけがもない
+function failExam(why) {
+    const b = battle;
+    b.over = 'lose';
+    b.examFail = why;
+    logB(`不合格  ${why}`, 'hurt big');
+    events.push({ type: 'examFail', why });
 }
 function lose() {
     const b = battle;
+    if (b.info.exam) { failExam('倒れた'); return; }
     b.over = 'lose';
     b.fee = state.insured ? 0 : RESCUE_FEE;
     const paid = Math.min(state.yen, b.fee);
@@ -642,7 +676,7 @@ function settleRaids() {
         const share = Math.min(1, r.mine / r.maxHp);
         const res = { type: 'raidDone', r, share, yen: 0, exp: 0, frags: 0, ups: [] };
         if (share > 0) {
-            res.yen = Math.round(stageYen(r.d) * 6 * share);
+            res.yen = Math.round(stageYen(r.d) * 6 * (1 + RANK_FEE * state.hrank) * share);
             res.exp = Math.round(stageExp(r.d) * 6 * share);
             res.frags = Math.round(3 * share);
             Object.assign(res, earn(res.yen));
@@ -652,6 +686,38 @@ function settleRaids() {
         events.push(res);
     });
     return done.length;
+}
+
+// 指名の依頼。越えたことのある階の掃討を名指しで頼まれる
+function maybeOffer() {
+    if (state.offers.length >= OFFER_MAX || !chance(offerChance(hunterRank()))) return null;
+    return makeOffer();
+}
+function makeOffer() {
+    const gs = state.cleared.map((c, g) => (c > 0 ? g : -1)).filter((g) => g >= 0 && !state.offers.some((o) => o.g === g));
+    if (!gs.length || state.offers.length >= OFFER_MAX) return null;
+    const g = pick(gs), f = rndInt(1, state.cleared[g]);
+    const o = { id: ++state.offerSeq, who: rndInt(0, CLIENTS.length - 1), g, f, yen: offerYen(gateD(g, f), hunterRank()), until: Date.now() + OFFER_TIME * 1000 };
+    state.offers.push(o);
+    storyOnce('offer');
+    events.push({ type: 'offer', o });
+    return o;
+}
+// 指名の階を越えたら、依頼料を受け取る
+function finishOffer(q) {
+    const o = state.offers.find((x) => x.g === q.g && x.f === q.f);
+    if (!o) return null;
+    state.offers = state.offers.filter((x) => x !== o);
+    const res = { ...o, ...earn(o.yen) };
+    addItem('whet', 1);
+    logB(`指名の依頼を果たした  ${fmtN(o.yen)} 円`, 'win');
+    events.push({ type: 'offerDone', o: res });
+    return res;
+}
+function expireOffers(now = Date.now()) {
+    const n = state.offers.length;
+    state.offers = state.offers.filter((o) => o.until > now);
+    return n - state.offers.length;
 }
 
 // ---------- 行動 ----------
@@ -666,6 +732,7 @@ function act(kind, id) {
         if (b.enemy.hp <= 0) onKill();
         else enemyTurn();
         if (!b.over) endTurn();
+        if (!b.over && b.info.exam && b.turn > b.info.exam.turns) failExam('時間切れ');
         return true;
     }
     if (kind === 'potion') {
@@ -716,7 +783,7 @@ function useAbility(id) {
 }
 function usePotion() { return act('potion'); }
 // 残りの回復薬。支給の分と、持ち込める買った分
-const medsLeft = (b = battle) => Math.max(0, Math.min(MED_CARRY - (b.medUsed || 0), state.meds));
+const medsLeft = (b = battle) => (b.info.exam ? 0 : Math.max(0, Math.min(MED_CARRY - (b.medUsed || 0), state.meds)));
 const potionsLeft = (b = battle) => b.potions + medsLeft(b);
 
 // オートで次にすること
@@ -788,7 +855,7 @@ function saveSummary(raw) {
     try {
         const p = JSON.parse(raw);
         if (p.saveVersion !== SAVE_VERSION) return { rank: 0, yen: 0, at: Number(p.lastTick) || 0, old: true };
-        return { name: cleanName(p.name), rank: hunterRankOf(Array.isArray(p.cleared) ? p.cleared : []), yen: Math.floor(Number(p.yen) || 0), at: Number(p.lastTick) || 0 };
+        return { name: cleanName(p.name), rank: Math.min(HUNTER_RANKS.length - 1, Math.floor(Number(p.hrank) || 0)), yen: Math.floor(Number(p.yen) || 0), at: Number(p.lastTick) || 0 };
     } catch (e) { return null; }
 }
 
@@ -856,6 +923,9 @@ function mergeState(p) {
             return { rid: r.rid, el: r.el, d: Math.floor(num(r.d)), maxHp, mine: Math.min(maxHp, mine), born };
         });
     s.raidSeq = Math.max(Math.floor(num(p.raidSeq)), ...s.raids.map((r) => r.rid), 0);
+    if (Array.isArray(p.offers)) s.offers = p.offers.filter((o) => o && Number.isInteger(o.id) && Number.isInteger(o.g) && GATES[o.g] && Number.isInteger(o.f) && o.f >= 1 && o.f <= FLOORS && CLIENTS[o.who])
+        .slice(0, OFFER_MAX).map((o) => ({ id: o.id, who: o.who, g: o.g, f: o.f, yen: Math.floor(num(o.yen)), until: num(o.until) }));
+    s.offerSeq = Math.max(Math.floor(num(p.offerSeq)), ...s.offers.map((o) => o.id), 0);
     s.auto = !!p.auto;
     if (typeof p.hero === 'string' && (self.PORTRAITS || []).includes(p.hero)) s.hero = p.hero;
     s.name = cleanName(p.name);
