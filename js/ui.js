@@ -192,32 +192,30 @@ function battleFull() {
             <button class="btn primary attack ${ready ? 'ougi' : ''}" data-act="attack">${ready ? `<b>${esc(st.ougiName)}</b>` : '<b>攻撃</b>'}</button>
         </div>`;
     }
+    const log = b.log.slice(-3).map((l, i, a) => `<li class="${l.cls}" data-key="l${last - (a.length - 1 - i)}">${esc(l.text)}</li>`).join('');
     return `<div class="bt" data-key="bt">
         <div class="bt-head">
             <button class="icon-btn" data-act="shrink" aria-label="小さくする">${icon('back')}</button>
             <div class="bt-title"><b>${esc(b.info.name)}</b><small>${b.waves > 1 ? `${b.wave + 1}/${b.waves} 戦目・` : ''}${b.turn}${b.info.exam ? `/${b.info.exam.turns}` : ''} ターン</small></div>
-            ${b.over ? '' : `<button class="btn ghost sm" data-act="retreat">${icon('exit')}<span>撤退</span></button>`}
+            <button class="tog ${state.auto ? 'on' : ''}" data-act="auto" aria-pressed="${state.auto}">${icon('auto')}<span>オート</span></button>
+            ${b.over ? '' : `<button class="icon-btn" data-act="retreat" aria-label="撤退">${icon('exit')}</button>`}
         </div>
-        <div class="stage-area ${quake ? 'quake' : ''}" data-key="${quake ? 'sq' + last : 'st'}">
+        <div class="stage-area ${quake ? 'quake' : ''} ${e.boss ? 'boss' : ''}" data-key="${quake ? 'sq' + last : 'st'}">
             <div class="enemy ${e.boss ? 'boss' : ''}">
-                <div class="enemy-info">${elMark(e.el)}<b>${esc(e.name)}</b>${e.boss ? `<span class="tag boss">${e.raid ? 'レイド' : e.exam ? '試験' : '主'}</span>` : ''}${adv}</div>
+                <div class="enemy-info">${elMark(e.el)}<b>${esc(e.name)}</b>${e.boss ? `<span class="tag boss">${e.raid ? 'レイド' : e.exam ? '試験' : '主'}</span>` : ''}${adv}${ctPips(e)}</div>
                 <div class="ehp">${bar(e.hp / e.maxHp, 'enemy-hp huge')}<span>${Math.ceil(e.hp / e.maxHp * 100)}%</span></div>
-                <div class="enemy-sub"><span>${fmt(e.hp)} / ${fmt(e.maxHp)}</span>${ctPips(e)}</div>
                 <div class="buffs">${buffChips(b.ebuffs, true)}</div>
                 <div class="enemy-pic ${b.lastHit ? 'hit' : ''}" data-key="e${b.wave}-${last}">${dead ? '' : enemyArt(e.shape, e.el, killed ? 'spawn' : '', e.boss)}${pop}${killFx(b)}</div>
             </div>
-            <div class="me">
-                <div class="me-face">${personArt('me')}</div>
-                <div class="me-row hp-row">${elMark(st.el)}<span>体力</span>${bar(b.php / b.pmax, 'hp huge ' + hpTone(b.php / b.pmax))}<b>${fmt(b.php)}</b>${hurt}</div>
-                <div class="me-row"><span class="ic-sp"></span><span>奥義</span>${bar(b.charge / 100, 'charge ' + (ready ? 'full' : ''))}<b>${Math.floor(b.charge)}%</b></div>
-                <div class="buffs">${buffChips(b.buffs, false)}</div>
-            </div>
+            <ol class="blog" aria-live="polite">${log}</ol>
         </div>
-        ${foot}
-        <div class="toggles">
-            <button class="tog ${state.auto ? 'on' : ''}" data-act="auto" aria-pressed="${state.auto}">${icon('auto')}<span>オート</span></button>
+        <div class="me">
+            <div class="me-face">${personArt('me')}</div>
+            <div class="me-row hp-row">${elMark(st.el)}<span>体力</span>${bar(b.php / b.pmax, 'hp huge ' + hpTone(b.php / b.pmax))}<b>${fmt(b.php)}</b>${hurt}</div>
+            <div class="me-row"><span class="ic-sp"></span><span>奥義</span>${bar(b.charge / 100, 'charge ' + (ready ? 'full' : ''))}<b>${Math.floor(b.charge)}%</b></div>
+            <div class="buffs">${buffChips(b.buffs, false)}</div>
         </div>
-        <ol class="blog">${b.log.slice(-8).reverse().map((l, i) => `<li class="${l.cls}" data-key="l${last - i}">${esc(l.text)}</li>`).join('')}</ol>
+        <div class="bt-foot">${foot}</div>
     </div>`;
 }
 
