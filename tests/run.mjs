@@ -299,7 +299,7 @@ test('撃破と戦力: 倒すと演出が出て、戦力が変わると知らせ
     `);
 });
 
-test('レイド: 現れて、与えた傷が残り、時間で消える', async () => {
+test('レイド: 現れて、与えた傷が残り、避難誘導中は弱く、ほかの探索者が倒すと分け前が出る', async () => {
     await open();
     await run(`
         ${STRONG}
@@ -311,12 +311,24 @@ test('レイド: 現れて、与えた傷が残り、時間で消える', async 
         ok(battle && battle.q.kind === 'raid', 'レイドに挑む');
         for (let i = 0; i < 3; i++) act('attack');
         retreat(); closeBattle();
-        ok(findRaid(r.rid).hp < r.maxHp, '傷が残る');
-        startQuest({ kind: 'raid', rid: r.rid }); battle.enemy.hp = 1; findRaid(r.rid).hp = 1; act('attack');
+        ok(findRaid(r.rid).mine > 0 && raidHp(findRaid(r.rid)) < r.maxHp, '傷が残る');
+        startQuest({ kind: 'raid', rid: r.rid }); battle.enemy.hp = 1; act('attack');
         eq(battle.over, 'win', '倒した'); ok(!findRaid(r.rid), '倒すと消える'); eq(state.stats.raids, 1, '数');
         ok(have('frag_fire') > 0, '核片');
-        const r2 = spawnRaid('water'); r2.until = Date.now() - 1;
-        eq(expireRaids(), 1, '時間で消える');
+        closeBattle();
+        // 避難誘導中は攻撃が下がる
+        const r3 = spawnRaid('wind');
+        startQuest({ kind: 'raid', rid: r3.rid }); const m1 = hitMul();
+        r3.born = Date.now() - EVAC_TIME * 1000 - 1; const m2 = hitMul();
+        ok(Math.abs(m1 / m2 - (1 - EVAC_CUT)) < 1e-9, '避難誘導中は攻撃が下がる');
+        retreat(); closeBattle(); state.raids = [];
+        // ほかの探索者が倒すと、与えた傷の分だけ依頼料
+        const r2 = spawnRaid('water'); r2.mine = r2.maxHp / 2; r2.born = Date.now() - RAID_TIME * 1000;
+        const y0 = state.yen;
+        eq(settleRaids(), 1, 'ほかの探索者が倒す'); ok(!findRaid(r2.rid), '消える');
+        ok(state.yen > y0, '共闘の依頼料'); ok(have('frag_water') > 0, '核片も分ける');
+        const r4 = spawnRaid('water'); r4.born = Date.now() - RAID_TIME * 1000; const y1 = state.yen;
+        eq(settleRaids(), 1, '戦っていなくても消える'); eq(state.yen, y1, '戦っていなければ何もない');
         state.raids = []; for (let i = 0; i < 10; i++) maybeSpawnRaid();
         ok(state.raids.length <= RAID_MAX, '数の上限');
     `);
@@ -576,12 +588,23 @@ test('世界: 回復薬の支給と薬局、救護班の治療費、買取の相
         eq(state.meds, 5, '薬局で買える'); eq(state.yen, 0, '円が減る');
         for (let i = 0; i < MED_CARRY; i++) { battle.php = 1; ok(act('potion'), '買った分を使う'); }
         battle.php = 1; ok(!act('potion'), '持ち込める数まで'); eq(state.meds, 5 - MED_CARRY, '残りは取っておける');
-        state.yen = 1e9; battle.php = 1; battle.buffs = {}; battle.enemy.ct = battle.enemy.ctMax - 1; act('attack');
-        eq(battle.over, 'lose', '負ける');
-        eq(state.yen, 1e9 - rescueFee(battle.info.d), '治療費を払う');
+        const loseNow = () => { startQuest({ kind: 'gate', g: 0, f: 1 }); battle.php = 1; battle.buffs = {}; battle.enemy.hp = battle.enemy.maxHp = 1e9; battle.enemy.ct = battle.enemy.ctMax - 1; act('attack'); eq(battle.over, 'lose', '負ける'); closeBattle(); };
         closeBattle();
-        state.yen = 3; startQuest({ kind: 'gate', g: 0, f: 1 }); battle.php = 1; battle.buffs = {}; battle.enemy.hp = 1e9; battle.enemy.ct = battle.enemy.ctMax - 1; act('attack');
-        eq(state.yen, 0, '持っている分まで');
+        state.yen = 1e6; loseNow();
+        eq(state.yen, 1e6 - RESCUE_FEE, '一律の治療費'); eq(state.debt, 0, 'ツケはない');
+        ok(injuryNow() > 0, 'けがをする');
+        const full = calcStats().hp; startQuest({ kind: 'gate', g: 0, f: 1 }); ok(battle.pmax < full, 'けがで体力が下がる'); retreat(); closeBattle();
+        state.hurtAt = Date.now() - INJURY_TIME * 1000; eq(injuryNow(), 0, '時間で治る');
+        state.yen = 1000; loseNow();
+        eq(state.yen, 0, '持っている分を払う'); eq(state.debt, RESCUE_FEE - 1000, '足りない分はツケ');
+        startQuest({ kind: 'gate', g: 0, f: 1 }); while (!battle.over) { battle.enemy.hp = 1; act('attack'); }
+        ok(state.debt < RESCUE_FEE - 1000, '稼いだ円からツケを返す'); closeBattle();
+        state.debt = 0; state.insured = true; state.yen = 1e6; loseNow();
+        eq(state.yen, 1e6, '保険で治療費はかからない');
+        startQuest({ kind: 'gate', g: 0, f: 1 }); const y2 = state.yen; while (!battle.over) { battle.enemy.hp = 1; act('attack'); }
+        eq(state.yen - y2, battle.yen - Math.round(battle.yen * INSURE_RATE), '保険料を払う'); closeBattle();
+        state.insured = false; state.hurtAt = 0; state.board['5,6'] = true; state.board['5,5'] = true; state.board['4,6'] = true; loseNow();
+        eq(state.hurtAt, 0, '受け身でけがをしない');
         const rates = ITEMS.map((it) => marketRate(it.id));
         ok(rates.every((r) => r >= 0.7 && r <= 1.4), '相場は 70% から 140%');
         ok(new Set(rates).size > 3, '素材ごとに違う');
