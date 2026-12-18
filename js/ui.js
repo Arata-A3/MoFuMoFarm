@@ -553,6 +553,24 @@ const GOAL_SAY = {
     uncap: (n) => `上限まで鍛えた武器を ${n} 本、見せてみろ。`,
     kill: (n) => `敵を ${fmt(n)} 体倒してこい。`,
 };
+// 依頼を果たしたときの、こちらからの報告
+const GOAL_REPORT = {
+    power: (n) => `戦力が ${fmt(n)} になりました。`,
+    gate: (n) => `${GATES[n - 1].name}を越えました。`,
+    raid: (n) => `緊急討伐、${n} 回こなしました。`,
+    deep: (n) => `深層の ${n} 階まで下りました。`,
+    rare: (n) => `レア物を ${n} 回拾いました。`,
+    arms: (n) => `武器を ${n} 種類そろえました。`,
+    uncap: (n) => `上限まで鍛えた武器が ${n} 本になりました。`,
+    kill: (n) => `敵を ${fmt(n)} 体倒しました。`,
+};
+// 報告へのお礼。依頼主ごとの口調で
+const GOAL_THANKS = {
+    hayase: '確認しました。報酬をお送りします。',
+    miyauchi: 'やるじゃないか。取っておきな。',
+    kuga: '上出来だ。受け取れ。',
+};
+const DONE_SHOWN = 5;     // 会話に残す、果たした依頼の数
 // 種類ごとに、まだ果たしていない最初の依頼だけを出す
 function activeGoals(who) {
     const seen = new Set();
@@ -578,15 +596,22 @@ function renderThread(id) {
             `<button class="btn primary sm" data-act="quest" data-g="${o.g}" data-f="${o.f}">向かう</button>`)}</div>`).join('') : '<p class="empty">いまは届いていません</p>';
         return head('指名の依頼') + `<div class="chat">${body}</div>`;
     }
-    const done = GOALS.filter((g) => g.who === id && state.goals[g.id]).length;
+    // 果たした依頼は、頼まれた・報告した・お礼のやりとりとして古い順に残す。多いときは新しいものだけ
+    const done = GOALS.filter((g) => g.who === id && state.goals[g.id]).sort((x, y) => (+state.goals[x.id] || 0) - (+state.goals[y.id] || 0));
+    const shown = done.slice(-DONE_SHOWN);
     const act = activeGoals(id);
+    const theirs = (body) => `<div class="bubble-row">${personArt(id)}<div class="bubble">${body}</div></div>`;
+    const mine = (text) => `<div class="bubble-row mine"><div class="bubble">${esc(text)}</div></div>`;
+    const past = shown.map((g) => `<div class="goal-msg" data-key="gd-${g.id}">${theirs(`<span>${esc(GOAL_SAY[g.type](g.n))}</span>`)}${mine(GOAL_REPORT[g.type](g.n))}
+        ${theirs(`<span>${esc(GOAL_THANKS[id])}</span><small class="got">${icon('check')}<span>${esc(rewardText(g.reward))} を受け取った</span></small>`)}</div>`).join('');
+    const open = act.map((g) => {
+        const v = Math.min(goalValue(g), g.n), ready = goalReady(g);
+        return `<div class="goal-msg" data-key="go-${g.id}">${theirs(`<span>${esc(GOAL_SAY[g.type](g.n))}</span><small class="reward">${esc(rewardText(g.reward))}</small>${ready ? '' : `<div class="prog">${bar(v / g.n, 'thin')}<small>${fmt(v)}/${fmt(g.n)}</small></div>`}`)}
+            ${ready ? `<button class="composer" data-act="goal" data-id="${g.id}" aria-label="報告を送る"><span class="draft">${esc(GOAL_REPORT[g.type](g.n))}</span><span class="send">${icon('send')}</span></button>` : ''}</div>`;
+    }).join('');
     return head(`${esc(PEOPLE[id].name)}<small>${esc(PEOPLE[id].role)}</small>`) + `<div class="chat">
-        ${done ? `<p class="chat-note">${done} 件の依頼を果たした</p>` : ''}
-        ${act.map((g) => {
-            const v = Math.min(goalValue(g), g.n), ready = goalReady(g);
-            return `<div class="goal-msg" data-key="go-${g.id}"><div class="bubble-row">${personArt(id)}<div class="bubble"><span>${esc(GOAL_SAY[g.type](g.n))}</span><small class="reward">${esc(rewardText(g.reward))}</small>${ready ? '' : `<div class="prog">${bar(v / g.n, 'thin')}<small>${fmt(v)}/${fmt(g.n)}</small></div>`}</div></div>
-                ${ready ? `<div class="reply"><button class="btn primary sm" data-act="goal" data-id="${g.id}">報告する</button></div>` : ''}</div>`;
-        }).join('') || '<p class="empty">いまは頼みごとはありません</p>'}</div>`;
+        ${done.length > shown.length ? `<p class="chat-note">これより前に ${done.length - shown.length} 件の依頼を果たした</p>` : ''}
+        ${past}${open || (done.length ? '' : '<p class="empty">いまは頼みごとはありません</p>')}</div>`;
 }
 function renderGoals() {
     if (msgThread) return renderThread(msgThread);

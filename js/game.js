@@ -1,7 +1,7 @@
 // ゲームの中身: 状態・戦い・落とし物・レイド・武器の強化・保存
 'use strict';
 
-const APP_VERSION = '3.9';
+const APP_VERSION = '3.10';
 const SAVE_VERSION = 2;
 const AUTO_MS = 600;           // オートで 1 回動くまでの間
 const AUTO_CATCHUP = 6000;     // 裏に回っていた分をまとめて動かす上限の回数
@@ -831,7 +831,7 @@ const readyGoals = () => GOALS.filter(goalReady);
 function claimGoal(id) {
     const g = GOAL_BY_ID[id];
     if (!g || !goalReady(g)) return null;
-    state.goals[id] = true;
+    state.goals[id] = Date.now();   // 報告した時刻。会話の並びに使う
     Object.entries(g.reward).forEach(([k, v]) => {
         if (k === 'yen') state.yen += v;
         else addItem(k, Math.max(1, Math.round(v)));
@@ -931,7 +931,7 @@ function mergeState(p) {
     if (typeof p.hero === 'string' && (self.PORTRAITS || []).includes(p.hero)) s.hero = p.hero;
     s.name = cleanName(p.name);
     Object.keys(obj(p.story)).forEach((k) => { if (STORY[k]) s.story[k] = true; });
-    Object.keys(obj(p.goals)).forEach((id) => { if (GOAL_BY_ID[id]) s.goals[id] = true; });
+    Object.entries(obj(p.goals)).forEach(([id, v]) => { if (GOAL_BY_ID[id]) s.goals[id] = Number.isFinite(v) && v > 0 ? v : true; });
     const st = obj(p.stats);
     ['kills', 'stages', 'raids', 'rare', 'playSec'].forEach((k) => { s.stats[k] = num(st[k]); });
     s.stats.started = num(st.started, s.stats.started);

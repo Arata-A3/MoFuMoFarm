@@ -483,6 +483,7 @@ test('鍛冶と目標: 素材で武器を作り、目標の報酬を受け取れ
         const y = state.yen;
         document.querySelector('[data-act=goal][data-id=power500]').click();
         ok(state.goals.power500 && state.yen > y, '受け取った');
+        ok(document.querySelector('[data-key=gd-power500] .mine'), '報告とお礼が会話に残る');
         ok(!claimGoal('power500'), '二度は受け取れない');
     `);
 });
@@ -806,7 +807,7 @@ if (process.env.SHOTS) {
                 await run(`$('heroDialog').close(); state.hero = 'h1'; state.name = 'テスト';`);
                 await run(`closeBattle(); full = false; state.hrank = 2; state.offers = []; makeOffer(); openApp('account');`); await sleep(150); await shot(`${tag}-${theme}-office`);
                 await run(`openApp('msg'); msgThread = 'offer'; renderView();`); await sleep(150); await shot(`${tag}-${theme}-offer`);
-                await run(`msgThread = 'hayase'; renderView();`); await sleep(150); await shot(`${tag}-${theme}-thread`);
+                await run(`GOALS.filter(g => g.who === 'hayase').slice(0, 2).forEach((g, i) => { state.goals[g.id] = 1000 + i; }); msgThread = 'hayase'; renderView();`); await sleep(150); await shot(`${tag}-${theme}-thread`);
                 await run(`startFrom({ kind: 'exam', r: 3 }); for (let i = 0; i < 2; i++) act('attack'); renderAll();`); await sleep(150); await shot(`${tag}-${theme}-exam`);
                 await run(`battle.enemy.hp = 1; act('attack'); renderAll();`); await sleep(350); await shot(`${tag}-${theme}-pass`);
             }
