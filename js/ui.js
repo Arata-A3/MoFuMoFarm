@@ -12,10 +12,10 @@ function fmtDur(sec) {
     return `${s}秒`;
 }
 
-let tab = 'explore';
+let app = 'home';         // 開いているアプリ。home はホーム画面
 let full = false;         // 戦いの画面を大きく出しているか
-let openGate = null;      // 探索で開いているゲート
-let bagTab = 'weapons';
+let openGate = null;      // マップで選んでいるゲート。深層は 'deep'
+let bagTab = 'grid';
 const DIALOG_GUARD_MS = 400;
 window.__mfDialogGuardMs = DIALOG_GUARD_MS;
 
@@ -114,9 +114,12 @@ function weaponTile(inst, act = 'weapon', extra = '') {
     </button>`;
 }
 
-// ---------- 上の帯 ----------
+// ---------- スマホの上の帯 ----------
 function renderTop() {
-    morph($('topStatus'), `<span class="rank-box"><small>${esc(state.name || '探索者')}</small><b class="hrank r${state.hrank}">ランク ${HUNTER_RANKS[state.hrank]}${hunterRank() !== state.hrank ? `<i class="fame">噂 ${HUNTER_RANKS[hunterRank()]}</i>` : ''}</b></span>${yen(state.yen)}`);
+    const d = new Date();
+    const t = `${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`;
+    if ($('clock').textContent !== t) $('clock').textContent = t;
+    morph($('topStatus'), yen(state.yen));
 }
 
 // ---------- 戦い ----------
@@ -132,9 +135,7 @@ function renderWork() {
     const w = $('work');
     document.getElementById('app').classList.toggle('full', full && !!battle);
     if (!battle) {
-        const q = state.sel;
-        const info = questOpen(q) ? questInfo(q) : null;
-        morph(w, `<div class="work-idle">${icon('sword')}<span>${info ? `${esc(info.name)}へ` : '探索からクエストを選ぶ'}</span>${info ? `<button class="btn primary" data-act="go">${icon('play')}<span>出発</span></button>` : ''}</div>`);
+        if (w.firstChild) w.textContent = '';
         w.classList.remove('active');
         return;
     }
@@ -254,59 +255,123 @@ function resultPanel() {
     return `${body}${s}<div class="acts">${again}${next}<button class="btn ghost" data-act="endbattle">${icon('close')}<span>閉じる</span></button></div>`;
 }
 
-// ---------- 探索 ----------
-// 出発の準備。対策室の支給と、薬局で買って持ち込む回復薬
+// ---------- マップ ----------
+// 地図の上のゲートの場所（駅は線路の上、埠頭と塔は湾に）
+const MAP_POS = [[200, 151], [62, 46], [130, 120], [88, 173], [300, 196], [178, 44], [252, 270], [38, 238], [300, 64], [324, 262], [112, 262]];
+const DEEP_POS = [150, 286];
+// 地図を開いたときに選んでおくゲート。最後に行ったところか、まだ越えていない最初のところ
+function suggestGate() {
+    if (state.sel && state.sel.kind === 'gate' && state.cleared[state.sel.g] < FLOORS) return state.sel.g;
+    const i = state.cleared.findIndex((c) => c < FLOORS);
+    return i < 0 ? GATES.length - 1 : i;
+}
+function mapPin(x, y, act, id, el, label, cls) {
+    return `<g class="pin ${cls}" transform="translate(${x} ${y})" data-act="${act}" data-id="${id}" data-key="pin${id}" role="button" aria-label="${esc(label)}">
+        <circle class="pin-pulse" r="7"/>
+        <path class="pin-body" d="M0 0C-4-7-11-11-11-19a11 11 0 1 1 22 0C11-11 4-7 0 0z" fill="${EL_BY_ID[el] ? EL_BY_ID[el].color : '#3a2f5c'}"/>
+        <circle class="pin-face" cy="-19" r="7.5"/><text class="pin-rank" y="-15.6">${esc(label.split(' ')[0])}</text>
+        ${cls.includes('done') ? '<g class="pin-done" transform="translate(9 -29)"><circle r="5"/><path d="M-2.4 0l1.6 1.6 3.2-3.2"/></g>' : ''}</g>`;
+}
+function cityMap(pw) {
+    const next = suggestGate();
+    const pins = GATES.map((g, i) => {
+        const done = state.cleared[i];
+        const t = done >= FLOORS ? 'done' : tone(pw, recPower(gateD(i, done + 1)));
+        return mapPin(MAP_POS[i][0], MAP_POS[i][1], 'gate', i, g.el, `${g.rank} ${g.name}`, `t-${t} ${openGate === i ? 'sel' : ''} ${i === next ? 'next' : ''}`);
+    });
+    if (deepOpen()) pins.push(mapPin(DEEP_POS[0], DEEP_POS[1], 'gate', 'deep', 'dark', '深 深層', `t-${tone(pw, recPower(deepD(state.deepMax + 1)))} ${openGate === 'deep' ? 'sel' : ''}`));
+    // 選んだピンは最後に描いて、ほかのピンの上に出す
+    const selIdx = openGate === 'deep' ? pins.length - 1 : openGate;
+    if (selIdx !== null && pins[selIdx]) pins.push(pins.splice(selIdx, 1)[0]);
+    return `<svg class="city" viewBox="0 0 360 300" preserveAspectRatio="xMidYMid meet" aria-label="街の地図">
+        <defs><pattern id="blocks" width="26" height="26" patternUnits="userSpaceOnUse"><rect class="m-block" x="3" y="3" width="20" height="20" rx="3"/></pattern></defs>
+        <rect class="m-land" width="360" height="300"/><rect width="360" height="300" fill="url(#blocks)"/>
+        <rect class="m-park" x="22" y="78" width="62" height="40" rx="10"/><rect class="m-park" x="214" y="84" width="48" height="44" rx="10"/><rect class="m-park" x="150" y="210" width="44" height="30" rx="8"/>
+        <path class="m-road" d="M0 102H360M150 0V300M250 0V232M0 214H200M40 0L60 300"/>
+        <path class="m-river" d="M-6 58C60 64 96 96 132 124S206 196 252 238"/>
+        <path class="m-sea" d="M184 300C210 268 238 246 268 236C300 228 330 226 360 220V300Z"/>
+        <rect class="m-pier" x="247" y="252" width="10" height="26" rx="2"/><circle class="m-land" cx="324" cy="264" r="11"/>
+        <circle class="m-hole" cx="300" cy="64" r="20"/><circle class="m-abyss" cx="112" cy="262" r="18"/>
+        <path class="m-rail" d="M0 190L360 120"/><path class="m-rail-tie" d="M0 190L360 120"/>
+        ${pins.join('')}
+    </svg>`;
+}
+// 選んだゲートのカード。階の札と、次の階へ出発する大きいボタン
+function gateSheet(pw) {
+    const warn = [state.debt ? `<span class="chip lack">ツケ ${yen(state.debt)}</span>` : '', injuryNow() > 0 ? `<span class="chip lack">けが 体力 -${Math.round(injuryNow() * 100)}%・${fmtDur(injuryLeftSec())}</span>` : ''].join('');
+    if (openGate === 'deep') {
+        const n = state.deepMax + 1;
+        const fl = [Math.max(1, n - 1), n].filter((v, i, a) => a.indexOf(v) === i);
+        return `<div class="sheet" data-key="sheet-deep">
+            <div class="sheet-head">${elMark('dark')}<b>深層</b><span class="gprog">${state.deepMax} 階まで</span></div>
+            <div class="floors">${fl.map((f) => `<button class="floor t-${tone(pw, recPower(deepD(f)))}" data-act="deep" data-n="${f}"><b>${f}</b></button>`).join('')}</div>
+            ${warn ? `<div class="uses">${warn}</div>` : ''}
+            <button class="btn primary go" data-act="deep" data-n="${n}">${icon('play')}<span>${n} 階へ出発</span><small class="rec">目安 ${fmt(recPower(deepD(n)))}</small></button></div>`;
+    }
+    const i = openGate, g = GATES[i], done = state.cleared[i];
+    const nf = Math.min(done + 1, FLOORS), d = gateD(i, nf);
+    return `<div class="sheet" data-key="sheet${i}">
+        <div class="sheet-head">${elMark(g.el)}<span class="grank">${g.rank}</span><b>${esc(g.name)}</b><span class="gprog">${done >= FLOORS ? '<span class="tag on">踏破</span>' : `${done}/${FLOORS} 階`}</span></div>
+        <div class="floors">${Array.from({ length: FLOORS }, (_, k) => {
+            const f = k + 1, ok = floorOpen(i, f);
+            return `<button class="floor t-${tone(pw, recPower(gateD(i, f)))} ${f <= done ? 'done' : ''} ${f === FLOORS ? 'bossf' : ''}" data-act="quest" data-g="${i}" data-f="${f}" ${ok ? '' : 'disabled'} aria-label="${f} 階"><b>${f === FLOORS ? '主' : f}</b>${f <= done ? icon('check') : ''}</button>`;
+        }).join('')}</div>
+        <div class="drops">${[0, 1, 2, 3].map((k) => `<span class="drop">${itemArt(matId(i, k), 'sm')}<b>${fmt(have(matId(i, k)))}</b></span>`).join('')}</div>
+        ${warn ? `<div class="uses">${warn}</div>` : ''}
+        <button class="btn primary go" data-act="quest" data-g="${i}" data-f="${nf}" ${floorOpen(i, nf) ? '' : 'disabled'}>${icon('play')}<span>${nf} 階へ出発</span><small class="rec t-${tone(pw, recPower(d))}">目安 ${fmt(recPower(d))}</small></button></div>`;
+}
+function renderMap() {
+    if (openGate === null || (openGate === 'deep' && !deepOpen())) openGate = suggestGate();
+    const pw = power();
+    return `<div class="mapapp"><div class="map-wrap">${cityMap(pw)}</div>${gateSheet(pw)}</div>`;
+}
+
+// ---------- ショップ ----------
+// 薬局の回復薬と探索者保険
 function prepCard(st) {
     const p = medPrice();
     const btn = (n) => `<button class="btn sm" data-act="buymed" data-n="${n}" ${state.yen >= p * n && state.meds + n <= MED_MAX ? '' : 'disabled'}>${n} 本 ${yen(p * n)}</button>`;
-    return `<div class="card prep"><h3>${icon('potion')}<span>出発の準備</span></h3>
-        <p class="muted">回復薬は出発のたびに対策室から ${st.potions} 本支給されます。使い切ったら、薬局で買った分を 1 回に ${MED_CARRY} 本まで使えます。</p>
-        <div class="prep-row"><span>薬局の回復薬 <b>${fmt(state.meds)}</b> 本</span><div class="btn-row">${btn(1)}${btn(5)}</div></div>
-        <div class="prep-row"><span>探索者保険 <b>${state.insured ? '加入中' : '未加入'}</b></span><button class="btn sm" data-act="insure">${state.insured ? '解約する' : '加入する'}</button></div>
-        <p class="muted">負けると救護班に運ばれ、治療費 ${fmt(RESCUE_FEE)} 円がかかります。保険に入ると治療費はかからず、稼ぎの ${Math.round(INSURE_RATE * 100)}% を保険料として払います。</p>
-        ${state.debt ? `<p class="bad">治療費のツケ ${yen(state.debt)}。次に稼いだ円から引かれます。</p>` : ''}
-        ${injuryNow() > 0 ? `<p class="bad">けがで体力 -${Math.round(injuryNow() * 100)}%・治るまで ${fmtDur(injuryLeftSec())}</p>` : ''}</div>`;
+    return `<div class="card shop-item"><div class="shop-head">${itemIcon('potion')}<div><b>回復薬</b><small>出発ごとに ${st.potions} 本支給・買った分は 1 回 ${MED_CARRY} 本まで</small></div><span class="own">${fmt(state.meds)} 本</span></div>
+            <div class="btn-row">${btn(1)}${btn(5)}</div></div>
+        <div class="card shop-item"><div class="shop-head">${itemIcon('shield')}<div><b>探索者保険</b><small>負けたときの治療費 ${fmt(RESCUE_FEE)} 円が 0 に・稼ぎの ${Math.round(INSURE_RATE * 100)}% を払う</small></div><span class="own ${state.insured ? 'on' : ''}">${state.insured ? '加入中' : '未加入'}</span></div>
+            <div class="btn-row"><button class="btn sm ${state.insured ? '' : 'primary'}" data-act="insure">${state.insured ? '解約する' : '加入する'}</button></div>
+            ${state.debt ? `<p class="bad">治療費のツケ ${yen(state.debt)}</p>` : ''}</div>`;
 }
-// 迷宮対策室。公認ランクと噂のランク、街の人の声、昇格試験
+const itemIcon = (name) => `<span class="shop-ic">${icon(name)}</span>`;
+function renderShop() {
+    return `<h3 class="sub">薬局</h3>${prepCard(calcStats())}<h3 class="sub">鍛冶</h3>${renderSmith()}`;
+}
+
+// ---------- アカウント ----------
+// 探索者証と、公認ランク・噂のランク、街の人の声、昇格試験
 const examRec = (r) => Math.round(recPower(examD(r)) * (EXAMS[r].kind === 'bag' ? 1 : 1.5));
+function idCard(act) {
+    const f = hunterRank(), o = state.hrank;
+    return `<${act ? 'button data-act="app" data-id="account"' : 'div'} class="idcard" data-key="idcard">${personArt('me')}
+        <div class="id-body"><small>迷宮対策室 探索者証</small><b class="id-name">${esc(state.name || '探索者')}</b>
+        <span class="id-rank"><b class="hrank r${o}">ランク ${HUNTER_RANKS[o]}</b>${f !== o ? `<i class="fame">噂 ${HUNTER_RANKS[f]}</i>` : ''}</span></div></${act ? 'button' : 'div'}>`;
+}
 function officeCard(st) {
     const f = hunterRank(), o = state.hrank, r = nextExam();
     const [who, text] = talkLine(f, o);
-    const perks = [`買取 +${Math.round(FAME_SELL * f * 100)}%`, `薬局 -${Math.round(FAME_MED * f * 100)}%`, `緊急討伐の依頼料 +${Math.round(RANK_FEE * o * 100)}%`];
+    const perks = [[FAME_SELL * f, '買取 +'], [FAME_MED * f, '薬局 -'], [RANK_FEE * o, '緊急討伐 +']].filter(([v]) => v > 0).map(([v, n]) => `${n}${Math.round(v * 100)}%`);
+    if (f >= 1) perks.push('指名の依頼');
     const x = r ? EXAMS[r] : null;
-    return `<div class="card office"><h3>${icon('flag')}<span>迷宮対策室</span></h3>
+    return `<div class="card office">
         <div class="rank-pair"><div><small>公認ランク</small><b class="hrank r${o}">${HUNTER_RANKS[o]}</b></div><div><small>世間の噂</small><b class="hrank r${f}">${HUNTER_RANKS[f]}</b></div></div>
         <div class="talk">${personArt(who)}<p><small>${esc(PEOPLE[who].name)}・${esc(PEOPLE[who].role)}</small>${esc(text.replaceAll('{name}', heroName()))}</p></div>
-        <p class="muted">${perks.join('・')}${f >= 1 ? '・指名の依頼が届く' : ''}</p>
-        ${x ? `<div class="prep-row"><span>昇格試験 <b>${HUNTER_RANKS[r]}</b> ランク・${esc(x.name)} <small class="rec ${tone(power(st), examRec(r))}">目安 ${fmt(examRec(r))}</small></span><button class="btn primary sm" data-act="exam">受ける</button></div>
-        <p class="muted">${x.kind === 'bag' ? `${x.turns} ターンのうちに打ち込み台を壊せば合格。` : `試験官と 1 対 1。${x.turns} ターンのうちに倒せば合格。`}薬局の回復薬は持ち込めません。負けても治療費はかかりません。</p>` : '<p class="muted">公認ランクは最上位です。</p>'}</div>`;
+        ${perks.length ? `<div class="uses">${perks.map((p) => `<span class="chip perk">${p}</span>`).join('')}</div>` : ''}</div>
+        ${x ? `<h3 class="sub">昇格試験</h3><div class="card exam">
+            <div class="shop-head">${itemIcon('flag')}<div><b>${HUNTER_RANKS[r]} ランク・${esc(x.name)}</b><small>${x.turns} ターンで${x.kind === 'bag' ? '打ち込み台を壊す' : '試験官を倒す'}・薬局の薬は使えない・治療費なし</small></div></div>
+            <button class="btn primary go" data-act="exam">${icon('play')}<span>試験を受ける</span><small class="rec t-${tone(power(st), examRec(r))}">目安 ${fmt(examRec(r))}</small></button></div>` : ''}`;
 }
-function renderExplore() {
-    const st = calcStats();
-    let html = powerCard(st) + officeCard(st) + prepCard(st);
-    const pw = power(st);
-    GATES.forEach((g, i) => {
-        const done = state.cleared[i];
-        const isOpen = openGate === i;
-        const t = done >= FLOORS ? 'done' : tone(pw, recPower(gateD(i, done + 1)));
-        html += `<div class="card gate tone-${t} ${isOpen ? 'open' : ''}" data-key="g${i}">
-            <button class="gate-head" data-act="gate" data-id="${i}">${elMark(g.el)}<span class="grank">${g.rank}</span><b>${esc(g.name)}</b><span class="gprog">${done >= FLOORS ? '<span class="tag on">踏破</span>' : `${done}/${FLOORS}`}</span></button>
-            ${isOpen ? `<p class="muted">${esc(g.desc)}</p>
-            <div class="floors">${Array.from({ length: FLOORS }, (_, k) => {
-                const f = k + 1, ok = floorOpen(i, f), d = gateD(i, f);
-                return `<button class="floor ${f <= done ? 'done' : ''} ${f === FLOORS ? 'bossf' : ''}" data-act="quest" data-g="${i}" data-f="${f}" ${ok ? '' : 'disabled'}>
-                    <b>${f} 階${f === FLOORS ? '・主' : ''}</b><small class="rec ${tone(pw, recPower(d))}">目安 ${fmt(recPower(d))}</small></button>`;
-            }).join('')}</div>
-            <div class="drops">${[0, 1, 2, 3].map((k) => itemChip(matId(i, k), have(matId(i, k)))).join('')}</div>` : ''}
-        </div>`;
-    });
-    if (deepOpen()) {
-        const n = state.deepMax + 1;
-        html += `<div class="card gate deep" data-key="deep"><div class="gate-head">${icon('door')}<b>深層</b><span class="gprog">${state.deepMax} 階まで</span></div>
-            <p class="muted">深淵の底に続く階。下りるほど敵は強く、深層の結晶が手に入ります。</p>
-            <div class="floors">${[Math.max(1, n - 1), n].filter((v, i, a) => a.indexOf(v) === i).map((f) => `<button class="floor" data-act="deep" data-n="${f}"><b>${f} 階</b><small class="rec ${tone(pw, recPower(deepD(f)))}">目安 ${fmt(recPower(deepD(f)))}</small></button>`).join('')}</div></div>`;
-    }
-    return html;
+function renderAccount() {
+    return `${idCard(false)}<button class="btn wide" data-act="hero">${icon('refresh')}<span>写真と名前を変える</span></button>${officeCard(calcStats())}`;
+}
+
+// ---------- ステータス ----------
+function renderStatus() {
+    return powerCard(calcStats()) + renderBoard();
 }
 
 // ---------- レイド ----------
@@ -441,20 +506,25 @@ function renderSmith() {
 const RAR_ORDER = { SSR: 4, SR: 3, R: 2, N: 1 };
 const sortWeapons = (list) => list.slice().sort((a, b) => RAR_ORDER[WEAPON_BY_ID[b.id].rar] - RAR_ORDER[WEAPON_BY_ID[a.id].rar] || WEAPON_BY_ID[b.id].tier - WEAPON_BY_ID[a.id].tier || b.lv - a.lv || a.uid - b.uid);
 function renderBag() {
-    let html = `<div class="seg"><button class="${bagTab === 'weapons' ? 'sel' : ''}" data-act="bagtab" data-id="weapons">武器 ${state.weapons.length}</button><button class="${bagTab === 'items' ? 'sel' : ''}" data-act="bagtab" data-id="items">素材</button><button class="${bagTab === 'dex' ? 'sel' : ''}" data-act="bagtab" data-id="dex">図鑑</button></div>`;
-    if (bagTab === 'weapons') {
+    const tabs = [['grid', '編成'], ['weapons', `武器 ${state.weapons.length}`], ['items', '素材']];
+    let html = `<div class="seg">${tabs.map(([id, n]) => `<button class="${bagTab === id ? 'sel' : ''}" data-act="bagtab" data-id="${id}">${n}</button>`).join('')}</div>`;
+    if (bagTab === 'grid') html += renderGrid();
+    else if (bagTab === 'weapons') {
         html += `<div class="wgrid">${sortWeapons(state.weapons).map((w) => weaponTile(w, 'weapon', inGrid(w.uid) ? '<span class="slot-tag">編成中</span>' : '')).join('')}</div>
             <button class="btn ghost" data-act="sellN">${icon('trash')}<span>強くしていない N の武器をまとめて売る</span></button>`;
-    } else if (bagTab === 'items') {
+    } else {
         const ids = ITEMS.filter((it) => have(it.id) > 0).map((it) => it.id);
         html += `<div class="hero-say">${personArt('miyauchi')}<p>宮内の買取カウンターだよ。相場は日ごとに変わるから、高い日に売りな。</p></div>`;
         html += ids.length ? `<div class="grid">${ids.map((id) => `<button class="tile r${ITEM_BY_ID[id].rarity}" data-act="item" data-id="${id}">${itemArt(id)}<span>${esc(ITEM_BY_ID[id].name)}</span><b>${fmt(have(id))}</b></button>`).join('')}</div>` : '<p class="empty">まだ何も持っていません</p>';
-    } else {
-        html += `<p class="muted">集めた武器 ${Object.keys(state.dex).length}/${WEAPONS.length}</p><div class="grid">${WEAPONS.map((w) => state.dex[w.id]
-            ? `<div class="tile dex">${weaponArt(w.id)}<span>${esc(w.name)}</span>${rarTag(w.rar)}</div>`
-            : `<div class="tile dex unknown">${weaponArt(w.id, 'shadow')}<span>${w.how === 'raid' ? 'レイド' : w.how === 'final' || w.how === 'craft' ? '鍛冶' : esc(GATES[w.gate].name)}</span></div>`).join('')}</div>`;
     }
     return html;
+}
+
+// ---------- 図鑑 ----------
+function renderDex() {
+    return `<p class="muted">集めた武器 ${Object.keys(state.dex).length}/${WEAPONS.length}</p><div class="grid">${WEAPONS.map((w) => state.dex[w.id]
+        ? `<div class="tile dex">${weaponArt(w.id)}<span>${esc(w.name)}</span>${rarTag(w.rar)}</div>`
+        : `<div class="tile dex unknown">${weaponArt(w.id, 'shadow')}<span>${w.how === 'raid' ? 'レイド' : w.how === 'final' || w.how === 'craft' ? '鍛冶' : esc(GATES[w.gate].name)}</span></div>`).join('')}</div>`;
 }
 
 // ---------- 依頼 ----------
@@ -482,22 +552,46 @@ function renderGoals() {
     return html;
 }
 
-const VIEWS = { explore: renderExplore, raid: renderRaid, grid: renderGrid, board: renderBoard, smith: renderSmith, bag: renderBag, goals: renderGoals };
+// ---------- ホーム ----------
+// スマホのアプリ。色は本物のアプリのようにアプリごとに変える
+const APPS = [
+    { id: 'map', name: 'マップ', icon: 'map', color: '#2f9e6b', view: () => renderMap() },
+    { id: 'shop', name: 'ショップ', icon: 'cart', color: '#e0802a', view: () => renderShop() },
+    { id: 'bag', name: '持ち物', icon: 'folder', color: '#3b82c4', view: () => renderBag() },
+    { id: 'account', name: 'アカウント', icon: 'user', color: '#5b47e0', view: () => renderAccount() },
+    { id: 'status', name: 'ステータス', icon: 'pulse', color: '#d2463a', view: () => renderStatus() },
+    { id: 'msg', name: 'メッセージ', icon: 'chat', color: '#3fa864', view: () => renderGoals() },
+    { id: 'news', name: '速報', icon: 'alert', color: '#c2410c', view: () => renderRaid() },
+    { id: 'dex', name: '図鑑', icon: 'book', color: '#a855d8', view: () => renderDex() },
+    { id: 'settings', name: '設定', icon: 'gear', color: '#6b7280' },
+];
+const APP_BY_ID = Object.fromEntries(APPS.map((a) => [a.id, a]));
+const appIcon = (a, cls = '') => `<span class="app-ic ${cls}" style="--app:${a.color}">${icon(a.icon)}</span>`;
+// アプリの右上に出す数。赤い点だけのときは -1
+function appBadge(id) {
+    if (id === 'msg') return readyGoals().length + state.offers.length;
+    if (id === 'news') return state.raids.length;
+    if (id === 'status') return BOARD.some((n) => nodeCanTake(n.key)) ? -1 : 0;
+    return 0;
+}
+function renderHome() {
+    return `<div class="home">${idCard(true)}<div class="apps">${APPS.map((a) => {
+        const n = appBadge(a.id);
+        return `<button class="app" data-act="app" data-id="${a.id}" data-key="app-${a.id}">${appIcon(a)}${n > 0 ? `<b class="badge">${n}</b>` : n < 0 ? '<i class="dot"></i>' : ''}<span>${a.name}</span></button>`;
+    }).join('')}</div></div>`;
+}
 
 function renderTabs() {
-    const g = readyGoals().length + state.offers.length;
-    const gb = $('goalsBadge');
-    gb.hidden = !g; gb.textContent = g;
-    const rb = $('raidBadge');
-    rb.hidden = !state.raids.length; rb.textContent = state.raids.length;
-    $('freeDot').hidden = !BOARD.some((n) => nodeCanTake(n.key));
-    document.querySelectorAll('.tabs button').forEach((b) => {
-        const on = b.dataset.tab === tab && !(full && battle);
-        b.classList.toggle('sel', on);
-        b.setAttribute('aria-selected', on);
-    });
+    const a = APP_BY_ID[app];
+    $('appBar').hidden = !a;
+    $('view').classList.toggle('is-home', !a);
+    document.getElementById('app').style.setProperty('--app', a ? a.color : 'var(--accent)');
+    if (a && $('appTitle').textContent !== a.name) {
+        $('appTitle').textContent = a.name;
+        $('appIcon').innerHTML = icon(a.icon);
+    }
 }
-function renderView() { morph($('view'), VIEWS[tab]()); }
+function renderView() { morph($('view'), APP_BY_ID[app] ? APP_BY_ID[app].view() : renderHome()); }
 // 戦力が変わったら、前と後を知らせる
 let shownPower = null;
 let powerTimer = 0;
@@ -524,9 +618,13 @@ function renderAll() {
     renderTabs();
     if ($('weaponDialog').open) renderWeaponDialog();
 }
-function selectTab(t) {
+function openSettings() { renderSettings(); openDialog($('settingsDialog')); }
+// アプリを開く。home でホームに戻る。設定は画面の上に開く
+function openApp(id) {
+    if (id === 'settings') { openSettings(); return; }
     full = false;
-    if (tab !== t) { tab = t; $('view').scrollTop = 0; }
+    if (!APP_BY_ID[id]) id = 'home';
+    if (app !== id) { app = id; $('view').scrollTop = 0; if (id === 'map') openGate = null; }
     renderAll();
 }
 
@@ -852,7 +950,10 @@ function onAct(btn) {
     const act = btn.dataset.act, id = btn.dataset.id;
     let changed = true;
     switch (act) {
-        case 'gate': openGate = openGate === Number(id) ? null : Number(id); changed = false; break;
+        case 'gate': openGate = id === 'deep' ? 'deep' : Number(id); changed = false; break;
+        case 'app': openApp(id); return;
+        case 'home': openApp('home'); return;
+        case 'hero': openHeroPicker(); changed = false; break;
         case 'quest': startFrom({ kind: 'gate', g: Number(btn.dataset.g), f: Number(btn.dataset.f) }); break;
         case 'deep': startFrom({ kind: 'deep', n: Number(btn.dataset.n) }); break;
         case 'raid': startFrom({ kind: 'raid', rid: Number(id) }); break;
@@ -1020,17 +1121,13 @@ function tick() {
     else if (!registered() && state.story.start && HEROES().length && !anyDialogOpen()) openHeroPicker();
     if (changed) { renderTop(); renderWork(); }
     if (changed && now - lastViewAt > 400) { lastViewAt = now; renderView(); renderTabs(); }
-    else if (now - lastViewAt > 1000) { lastViewAt = now; if (tab === 'raid' || (tab === 'goals' && state.offers.length) || (tab === 'explore' && state.hurtAt)) renderView(); renderTabs(); }
+    else if (now - lastViewAt > 1000) { lastViewAt = now; if (app === 'news' || app === 'home' || (app === 'msg' && state.offers.length) || (app === 'map' && state.hurtAt)) renderView(); renderTop(); }
 }
 
 // ---------- 起動 ----------
 function bindEvents() {
     document.querySelectorAll('[data-icon]').forEach((el) => { el.innerHTML = icon(el.dataset.icon); });
-    document.querySelector('.tabs').addEventListener('click', (e) => {
-        const b = e.target.closest('button[data-tab]');
-        if (b) selectTab(b.dataset.tab);
-    });
-    ['view', 'work'].forEach((id) => $(id).addEventListener('click', (e) => {
+    ['view', 'work', 'appBar', 'homeBtn'].forEach((id) => $(id).addEventListener('click', (e) => {
         const b = e.target.closest('[data-act]');
         if (b && !b.disabled) onAct(b);
     }));
@@ -1056,7 +1153,6 @@ function bindEvents() {
     // 名前を打つと探索者証の表示も変わる。Enter で決める
     $('heroDialog').addEventListener('input', (e) => { if (e.target.id !== 'heroName') return; heroNameIn = e.target.value; $('heroNameShow').textContent = cleanName(heroNameIn) || '名前'; });
     $('heroDialog').addEventListener('keydown', (e) => { if (e.target.id === 'heroName' && e.key === 'Enter' && !e.isComposing) { e.preventDefault(); $('heroDialog').querySelector('[data-act=herook]').click(); } });
-    $('settingsBtn').addEventListener('click', () => { renderSettings(); openDialog($('settingsDialog')); });
     // 閉じた知らせは遅れて届く。そのあいだに次の問いで開き直していたら、その問いは閉じない
     $('syncDialog').addEventListener('close', () => { if (!$('syncDialog').open) endSyncChoice(null); });
     $('settingsDialog').addEventListener('close', () => { syncQr = false; });
