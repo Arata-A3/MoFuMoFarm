@@ -347,7 +347,7 @@ function idCard(act) {
     const f = hunterRank(), o = state.hrank;
     return `<${act ? 'button data-act="app" data-id="account"' : 'div'} class="idcard" data-key="idcard">${personArt('me')}
         <div class="id-body"><small>迷宮対策室 探索者証</small><b class="id-name">${esc(state.name || '探索者')}</b>
-        <span class="id-rank"><b class="hrank r${o}">ランク ${HUNTER_RANKS[o]}</b>${f !== o ? `<i class="fame">噂 ${HUNTER_RANKS[f]}</i>` : ''}</span></div></${act ? 'button' : 'div'}>`;
+        <span class="id-rank"><b class="hrank r${o}">ランク ${HUNTER_RANKS[o]}</b>${f !== o ? `<span class="fame">噂 ${HUNTER_RANKS[f]}</span>` : ''}</span></div></${act ? 'button' : 'div'}>`;
 }
 function officeCard(st) {
     const f = hunterRank(), o = state.hrank, r = nextExam();
