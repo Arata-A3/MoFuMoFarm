@@ -1,7 +1,7 @@
 // ゲームの中身: 状態・戦い・落とし物・レイド・武器の強化・保存
 'use strict';
 
-const APP_VERSION = '2.4';
+const APP_VERSION = '2.5';
 const SAVE_VERSION = 2;
 const AUTO_MS = 600;           // オートで 1 回動くまでの間
 const AUTO_CATCHUP = 6000;     // 裏に回っていた分をまとめて動かす上限の回数
@@ -27,7 +27,7 @@ function makeDefault() {
     const s = {
         saveVersion: SAVE_VERSION,
         appVersion: APP_VERSION,
-        lv: 1, exp: 0, yen: 0, hrank: 0, slots: SLOT_MIN,
+        lv: 1, exp: 0, yen: 0, hrank: 0, slots: SLOT_MIN, meds: 0,
         inv: {},
         weapons: [], wseq: 0,
         dex: {},
@@ -61,13 +61,33 @@ function pay(need, yen = 0) {
     state.yen -= yen;
     Object.entries(need).forEach(([id, n]) => addItem(id, -n));
 }
+// 買取の相場。日ごとに素材ごとに 70% から 140% の間で変わる
+function dayKey(t = Date.now()) {
+    const d = new Date(t);
+    return d.getFullYear() * 10000 + (d.getMonth() + 1) * 100 + d.getDate();
+}
+function marketRate(id, t = Date.now()) {
+    let h = dayKey(t) >>> 0;
+    for (let i = 0; i < id.length; i++) h = Math.imul(h ^ id.charCodeAt(i), 2654435761) >>> 0;
+    h = (h ^ (h >>> 15)) >>> 0; h = Math.imul(h, 2246822519) >>> 0; h = (h ^ (h >>> 13)) >>> 0;
+    return Math.round(70 + (h % 71)) / 100;
+}
+const sellPrice = (id) => Math.max(1, Math.round(ITEM_BY_ID[id].sell * marketRate(id)));
 function sellItem(id, n) {
     n = Math.min(n, have(id));
     if (n <= 0) return 0;
     addItem(id, -n);
-    const y = ITEM_BY_ID[id].sell * n;
+    const y = sellPrice(id) * n;
     state.yen += y;
     return y;
+}
+// 薬局で回復薬を買う
+function buyMed(n) {
+    n = Math.min(n, MED_MAX - state.meds, Math.floor(state.yen / MED_PRICE));
+    if (n <= 0) return 0;
+    state.yen -= MED_PRICE * n;
+    state.meds += n;
+    return n;
 }
 
 // ---------- 武器 ----------
@@ -207,7 +227,7 @@ function calcStats() {
         ougi: sk.ougi + bv.ougi,
         def: bv.def,
         charge: bv.charge,
-        potions: POTIONS + bv.potion,
+        potions: potionSupply(state.hrank) + bv.potion,
         ougiName: main ? W_TYPES[WEAPON_BY_ID[main.id].type].ougi : '奥義',
     };
 }
@@ -258,8 +278,10 @@ function checkRankUp() {
     events.push({ type: 'rank', r, got });
     return r;
 }
+// 携行許可を申請して、持ち込める武器を 1 本増やす
+const slotCap = () => permitMax(state.hrank);
 function buySlot() {
-    if (state.slots >= SLOT_MAX || state.yen < slotCost(state.slots)) return false;
+    if (state.slots >= slotCap() || state.yen < slotCost(state.slots)) return false;
     state.yen -= slotCost(state.slots);
     state.slots++;
     return true;
@@ -377,7 +399,7 @@ function startQuest(q, keepSession = false) {
     battle = {
         q: { ...q }, info, st, wave: 0, waves: info.raid ? 1 : WAVES,
         enemy: makeEnemy(info, 0),
-        php: st.hp, pmax: st.hp, charge: 0, cd: {}, potions: st.potions,
+        php: st.hp, pmax: st.hp, charge: 0, cd: {}, potions: st.potions, medUsed: 0,
         buffs: {}, ebuffs: {}, turn: 1, log: [], over: null,
         got: {}, weapons: [], rares: [], yen: 0, exp: 0, ups: [],
     };
@@ -552,9 +574,13 @@ function win() {
     events.push({ type: 'win', q: { ...q }, rares: b.rares.slice(), weapons: b.weapons.slice(), ups: b.ups.slice(), raid: b.raid || null });
 }
 function lose() {
-    battle.over = 'lose';
-    logB('倒れた。外へ運び出された', 'hurt big');
-    events.push({ type: 'lose' });
+    const b = battle;
+    b.over = 'lose';
+    b.fee = Math.min(state.yen, rescueFee(b.info.d));
+    state.yen -= b.fee;
+    logB('倒れた。救護班に外へ運び出された', 'hurt big');
+    if (b.fee) logB(`治療費  -${fmtN(b.fee)} 円`, 'hurt');
+    events.push({ type: 'lose', fee: b.fee });
 }
 
 // レイド
@@ -567,6 +593,7 @@ function spawnRaid(el = pick(ELEMENTS).id) {
     const hp = Math.round(enemyHp(d) * RAID_HP_MUL);
     const r = { rid: ++state.raidSeq, el, d, hp, maxHp: hp, until: Date.now() + RAID_TIME * 1000 };
     state.raids.push(r);
+    events.push({ type: 'raid', r });
     return r;
 }
 function expireRaids() {
@@ -592,8 +619,10 @@ function act(kind, id) {
         return true;
     }
     if (kind === 'potion') {
-        if (b.potions <= 0 || b.php >= b.pmax) return false;
-        b.potions--;
+        if (potionsLeft(b) <= 0 || b.php >= b.pmax) return false;
+        // 支給の分から使い、なくなったら買った分を使う
+        if (b.potions > 0) b.potions--;
+        else { state.meds--; b.medUsed++; }
         const h = Math.round(b.pmax * POTION_HEAL);
         b.php = Math.min(b.pmax, b.php + h);
         logB(`回復薬  +${fmtN(h)}`, 'heal');
@@ -636,12 +665,15 @@ function useAbility(id) {
     return true;
 }
 function usePotion() { return act('potion'); }
+// 残りの回復薬。支給の分と、持ち込める買った分
+const medsLeft = (b = battle) => Math.max(0, Math.min(MED_CARRY - (b.medUsed || 0), state.meds));
+const potionsLeft = (b = battle) => b.potions + medsLeft(b);
 
 // オートで次にすること
 function autoChoice() {
     const b = battle;
     const ratio = b.php / b.pmax;
-    if (b.potions > 0 && ratio < 0.35) return ['potion'];
+    if (potionsLeft(b) > 0 && ratio < 0.35) return ['potion'];
     const e = b.enemy;
     for (const id of state.equip) {
         if (!abilReady(id)) continue;
@@ -723,6 +755,7 @@ function mergeState(p) {
     s.hrank = Math.min(HUNTER_RANKS.length - 1, Math.floor(num(p.hrank)));
     s.exp = Math.floor(num(p.exp));
     s.yen = Math.floor(num(p.yen));
+    s.meds = Math.min(MED_MAX, Math.max(0, Math.floor(num(p.meds))));
     Object.entries(obj(p.inv)).forEach(([id, n]) => { if (ITEM_BY_ID[id] && num(n) > 0) s.inv[id] = Math.floor(n); });
     if (Array.isArray(p.weapons)) {
         const seen = new Set();
