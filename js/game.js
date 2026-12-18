@@ -1,11 +1,15 @@
 // ゲームの中身: 状態・戦い・落とし物・レイド・武器の強化・保存
 'use strict';
 
-const APP_VERSION = '2.3';
+const APP_VERSION = '2.4';
 const SAVE_VERSION = 2;
 const AUTO_MS = 600;           // オートで 1 回動くまでの間
 const AUTO_CATCHUP = 6000;     // 裏に回っていた分をまとめて動かす上限の回数
 const LOG_MAX = 40;
+const NAME_MAX = 12;           // 探索者の名前の長さの上限
+// 名前を整える: 前後の空白と改行を除き、長さをそろえる
+const cleanName = (v) => (typeof v === 'string' ? [...v.replace(/\s+/g, ' ').trim()].slice(0, NAME_MAX).join('') : '');
+const heroName = () => state.name || 'あなた';
 
 let state = null;
 let resetting = false;
@@ -33,7 +37,7 @@ function makeDefault() {
         cleared: GATES.map(() => 0), deepMax: 0,
         sel: { kind: 'gate', g: 0, f: 1 },
         raids: [], raidSeq: 0,
-        auto: false, hero: '',
+        auto: false, hero: '', name: '',
         story: {},
         goals: {},
         stats: { kills: 0, stages: 0, raids: 0, rare: 0, playSec: 0, started: Date.now() },
@@ -702,7 +706,7 @@ function saveSummary(raw) {
     try {
         const p = JSON.parse(raw);
         if (p.saveVersion !== SAVE_VERSION) return { rank: 0, yen: 0, at: Number(p.lastTick) || 0, old: true };
-        return { rank: hunterRankOf(Array.isArray(p.cleared) ? p.cleared : []), yen: Math.floor(Number(p.yen) || 0), at: Number(p.lastTick) || 0 };
+        return { name: cleanName(p.name), rank: hunterRankOf(Array.isArray(p.cleared) ? p.cleared : []), yen: Math.floor(Number(p.yen) || 0), at: Number(p.lastTick) || 0 };
     } catch (e) { return null; }
 }
 
@@ -762,6 +766,7 @@ function mergeState(p) {
     s.raidSeq = Math.max(Math.floor(num(p.raidSeq)), ...s.raids.map((r) => r.rid), 0);
     s.auto = !!p.auto;
     if (typeof p.hero === 'string' && (self.PORTRAITS || []).includes(p.hero)) s.hero = p.hero;
+    s.name = cleanName(p.name);
     Object.keys(obj(p.story)).forEach((k) => { if (STORY[k]) s.story[k] = true; });
     Object.keys(obj(p.goals)).forEach((id) => { if (GOAL_BY_ID[id]) s.goals[id] = true; });
     const st = obj(p.stats);

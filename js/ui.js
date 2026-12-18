@@ -116,7 +116,7 @@ function weaponTile(inst, act = 'weapon', extra = '') {
 
 // ---------- 上の帯 ----------
 function renderTop() {
-    morph($('topStatus'), `<span class="rank-box"><small>探索者</small><b class="hrank r${state.hrank}">ランク ${HUNTER_RANKS[state.hrank]}</b></span>${yen(state.yen)}`);
+    morph($('topStatus'), `<span class="rank-box"><small>${esc(state.name || '探索者')}</small><b class="hrank r${state.hrank}">ランク ${HUNTER_RANKS[state.hrank]}</b></span>${yen(state.yen)}`);
 }
 
 // ---------- 戦い ----------
@@ -591,7 +591,7 @@ function renderStory() {
     const p = PEOPLE[who];
     morph($('storyDialog'), `<div class="story" data-act="storynext">
         <div class="story-face">${personArt(who)}</div>
-        <div class="story-body"><b>${esc(p.name)}${p.role ? `<small>${esc(p.role)}</small>` : ''}</b><p data-key="s${storyIdx}">${esc(text)}</p></div>
+        <div class="story-body"><b>${esc(who === 'me' ? heroName() : p.name)}${p.role ? `<small>${esc(p.role)}</small>` : ''}</b><p data-key="s${storyIdx}">${esc(text.replaceAll('{name}', heroName()))}</p></div>
         <div class="story-foot"><small>${storyIdx + 1}/${storyLines.length}</small><button class="btn primary sm" data-act="storynext">${storyIdx + 1 < storyLines.length ? '次へ' : '閉じる'}</button></div>
     </div>`);
 }
@@ -608,19 +608,25 @@ function showAllStory() {
 // ---------- 主人公を選ぶ ----------
 const HEROES = () => (self.PORTRAITS || []).filter((n) => /^h\d+$/.test(n));
 let heroPick = '';
+let heroNameIn = '';
+// 登録が済んでいるか（写真と名前の両方）
+const registered = () => !!(state.hero && state.name);
 function openHeroPicker() {
     heroPick = state.hero || HEROES()[0] || '';
+    heroNameIn = state.name;
+    const el = $('heroName'); if (el) el.value = heroNameIn;
     renderHeroPicker();
     openDialog($('heroDialog'));
 }
 function renderHeroPicker() {
-    const first = !state.hero;
-    morph($('heroDialog'), `${dlgHead(first ? '探索者の登録' : '主人公', !first)}<div class="dlg-body">
-        ${first ? `<div class="hero-say">${personArt('hayase')}<p>探索者証の写真です。あなたはどれですか。</p></div>` : ''}
+    const first = !registered();
+    morph($('heroDialog'), `${dlgHead(first ? '探索者の登録' : '探索者証', !first)}<div class="dlg-body">
+        ${first ? `<div class="hero-say">${personArt('hayase')}<p>${state.hero ? '探索者証に名前を入れてください。' : '探索者証の写真と名前です。あなたはどれですか。'}</p></div>` : ''}
         <div class="hero-card"><div class="hero-big">${heroPick ? `<img src="img/people/${heroPick}.webp?v=${APP_VERSION}" alt="">` : ''}</div>
-            <div class="hero-id"><small>迷宮対策室</small><b>探索者証</b><span>ランク ${HUNTER_RANKS[state.hrank]}</span></div></div>
+            <div class="hero-id"><small>迷宮対策室 探索者証</small><b id="heroNameShow">${esc(heroNameIn || '名前')}</b><span>ランク ${HUNTER_RANKS[state.hrank]}</span></div></div>
+        <label class="hero-name"><small>名前</small><input id="heroName" type="text" maxlength="${NAME_MAX}" autocomplete="nickname" enterkeyhint="done" placeholder="${NAME_MAX} 文字まで" value="${esc(heroNameIn)}"></label>
         <div class="hero-grid">${HEROES().map((h) => `<button class="hero-pick ${heroPick === h ? 'sel' : ''}" data-act="heropick" data-id="${h}" aria-pressed="${heroPick === h}" aria-label="主人公 ${h.slice(1)}"><img src="img/people/${h}.webp?v=${APP_VERSION}" alt=""></button>`).join('')}</div>
-        <div class="dlg-foot"><button class="btn primary" data-act="herook">${first ? 'この写真で登録' : '決める'}</button></div></div>`);
+        <div class="dlg-foot"><button class="btn primary" data-act="herook">${first ? 'この写真と名前で登録' : '決める'}</button></div></div>`);
 }
 
 // ---------- お知らせ ----------
@@ -636,8 +642,8 @@ function renderSettings() {
     <div class="dlg-body">
         <h3 class="sub">明るさ</h3>
         <div class="seg">${[['auto', 'monitor', '端末に合わせる'], ['light', 'sun', 'ライト'], ['dark', 'moon', 'ダーク']].map(([v, ic, label]) => `<button class="${t === v ? 'sel' : ''}" data-act="theme" data-id="${v}" aria-pressed="${t === v}">${icon(ic)}<span>${label}</span></button>`).join('')}</div>
-        <h3 class="sub">主人公</h3>
-        <div class="hero-row">${personArt('me')}<button class="btn" data-act="hero">${icon('refresh')}<span>主人公を変える</span></button></div>
+        <h3 class="sub">探索者証</h3>
+        <div class="hero-row">${personArt('me')}<b>${esc(heroName())}</b><button class="btn" data-act="hero">${icon('refresh')}<span>写真と名前を変える</span></button></div>
         ${syncSection()}
         <h3 class="sub">保存</h3>
         <p class="muted">自動で保存し、予備も残しています。ブラウザのデータを消すときは書き出してください。</p>
@@ -700,7 +706,7 @@ function showSyncChoice({ local, remote, first }, done) {
     const when = (t) => { if (!t) return ''; const d = new Date(t); return `${d.getMonth() + 1}月${d.getDate()}日 ${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`; };
     const card = (s, title, act, label) => `<div class="card pick">
         <h3>${title}</h3>
-        ${s ? `<p class="pick-sum">${s.old ? '<span>前の作りの記録</span>' : `<span>ランク ${HUNTER_RANKS[s.rank] || 'E'}</span>${yen(s.yen)}`}</p><p class="muted">${when(s.at)} に保存</p>` : '<p class="muted">読めませんでした</p>'}
+        ${s ? `<p class="pick-sum">${s.old ? '<span>前の作りの記録</span>' : `${s.name ? `<span>${esc(s.name)}</span>` : ''}<span>ランク ${HUNTER_RANKS[s.rank] || 'E'}</span>${yen(s.yen)}`}</p><p class="muted">${when(s.at)} に保存</p>` : '<p class="muted">読めませんでした</p>'}
         <button class="btn ${act === 'remote' ? 'primary' : ''}" data-act="pick" data-id="${act}">${label}</button>
     </div>`;
     const html = `<div class="dlg-head"><h2>${first ? 'つないだ先に記録があります' : 'どちらの記録で続けますか'}</h2></div>
@@ -886,8 +892,11 @@ function onDialogAct(btn, dialog) {
     if (act === 'heropick') { heroPick = btn.dataset.id; renderHeroPicker(); return; }
     if (act === 'herook') {
         if (!heroPick) return;
+        const name = cleanName($('heroName') ? $('heroName').value : heroNameIn);
+        if (!name) { toast('名前を入れてください'); $('heroName').focus(); return; }
         if (!state.hero) storyOnce('reg');
         state.hero = heroPick;
+        state.name = name;
         dialog.close();
         saveGame(); Sync.touch(); renderAll();
         return;
@@ -944,7 +953,7 @@ function tick() {
     if (drainEvents()) { changed = true; saveGame(); }
     // 最初の話のあとで主人公を選ぶ
     if (pendingStory.length && !anyDialogOpen()) showStory(pendingStory.splice(0));
-    else if (!state.hero && state.story.start && HEROES().length && !anyDialogOpen()) openHeroPicker();
+    else if (!registered() && state.story.start && HEROES().length && !anyDialogOpen()) openHeroPicker();
     if (changed) { renderTop(); renderWork(); }
     if (changed && now - lastViewAt > 400) { lastViewAt = now; renderView(); renderTabs(); }
     else if (now - lastViewAt > 1000) { lastViewAt = now; if (tab === 'raid') renderView(); renderTabs(); }
@@ -979,7 +988,10 @@ function bindEvents() {
         });
     });
     $('storyDialog').addEventListener('cancel', (e) => e.preventDefault());
-    $('heroDialog').addEventListener('cancel', (e) => { if (!state.hero) e.preventDefault(); });
+    $('heroDialog').addEventListener('cancel', (e) => { if (!registered()) e.preventDefault(); });
+    // 名前を打つと探索者証の表示も変わる。Enter で決める
+    $('heroDialog').addEventListener('input', (e) => { if (e.target.id !== 'heroName') return; heroNameIn = e.target.value; $('heroNameShow').textContent = cleanName(heroNameIn) || '名前'; });
+    $('heroDialog').addEventListener('keydown', (e) => { if (e.target.id === 'heroName' && e.key === 'Enter' && !e.isComposing) { e.preventDefault(); $('heroDialog').querySelector('[data-act=herook]').click(); } });
     $('settingsBtn').addEventListener('click', () => { renderSettings(); openDialog($('settingsDialog')); });
     // 閉じた知らせは遅れて届く。そのあいだに次の問いで開き直していたら、その問いは閉じない
     $('syncDialog').addEventListener('close', () => { if (!$('syncDialog').open) endSyncChoice(null); });
