@@ -85,6 +85,10 @@ b, .money b, small { font-variant-numeric: tabular-nums; }
 .wtile.buy { flex-direction: column; gap: 2px; cursor: pointer; border-color: var(--accent); color: var(--text); }
 .wtile.buy:disabled { opacity: .55; cursor: default; border-color: var(--line); }
 .wtile.buy .money { font-size: 11px; }
+.wtile.buy small { font-size: 10px; color: var(--muted); }
+.wtile.buy.locked { border-color: var(--line); color: var(--muted); text-align: center; padding: 6px; cursor: default; }
+.prep-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.prep-row .btn-row { margin: 0; }
 .bexp { flex: 1 1 100%; display: flex; flex-direction: column; gap: 3px; }
 .bexp small { font-size: 11px; color: var(--muted); }
 .icon-btn { width: 40px; height: 40px; display: grid; place-items: center; border: none; border-radius: 10px; background: none; flex-shrink: 0; }
@@ -279,6 +283,8 @@ h3.sub { font-size: 13px; color: var(--muted); margin: 14px 0 6px; font-weight: 
 .row-body b small { color: var(--muted); font-weight: 400; }
 .row.on { border-color: var(--accent); }
 .row.goal.done { opacity: .55; }
+.row.goal > .face { width: 36px; height: 36px; border-radius: 8px; flex-shrink: 0; }
+.row.goal .who { color: var(--muted); font-size: 11px; }
 .check { width: 28px; height: 28px; flex-shrink: 0; border-radius: 8px; border: 2px solid var(--line); background: var(--panel); display: grid; place-items: center; color: var(--accent-text); }
 .check.on { background: var(--accent); border-color: var(--accent); }
 .btn-row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }

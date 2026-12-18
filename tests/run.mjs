@@ -205,7 +205,7 @@ test('戦い: 奥義・能力・回復薬・敵の大技が動く', async () => 
         ok(battle.log.some(l => l.text.includes(calcStats().ougiName) || l.text.includes('奥義')), '奥義の記録');
         battle.enemy.hp = battle.enemy.maxHp = 1e9;
         act('abil', 'focus'); ok(battle.buffs.atk, '攻撃アップ'); ok(!abilReady('focus'), '待ち時間');
-        battle.php = 1; ok(act('potion'), '回復薬'); ok(battle.php > 1, '回復した'); eq(battle.potions, POTIONS - 1, '数が減る');
+        battle.php = 1; ok(act('potion'), '回復薬'); ok(battle.php > 1, '回復した'); eq(battle.potions, potionSupply(state.hrank) - 1, '数が減る');
         battle.enemy.ct = battle.enemy.ctMax - 1; act('attack');
         ok(battle.lastHurt && battle.lastHurt.special, '大技');
         battle.php = 1; battle.enemy.ct = battle.enemy.ctMax - 1; battle.buffs = {}; act('attack');
@@ -363,7 +363,10 @@ test('編成: メインとサブを選ぶと強さが変わり、枠は円で増
         state.yen = slotCost(SLOT_MIN) - 1; renderAll(); ok(document.querySelector('[data-act=buyslot]').disabled, '足りないと押せない');
         state.yen = slotCost(SLOT_MIN); renderAll(); document.querySelector('[data-act=buyslot]').click();
         eq(state.slots, SLOT_MIN + 1, '枠が増える'); eq(state.yen, 0, '円が減る');
-        state.slots = SLOT_MAX; renderAll(); ok(!document.querySelector('[data-act=buyslot]'), '上限で消える');
+        state.hrank = 0; state.slots = permitMax(0); renderAll();
+        ok(!document.querySelector('[data-act=buyslot]'), 'ランクが足りないと申請できない'); ok(document.querySelector('.wtile.locked'), 'いるランクを出す');
+        state.hrank = 1; renderAll(); ok(document.querySelector('[data-act=buyslot]'), 'ランクが上がると申請できる');
+        state.hrank = HUNTER_RANKS.length - 1; state.slots = SLOT_MAX; renderAll(); ok(!document.querySelector('[data-act=buyslot]'), '上限で消える');
         document.querySelector('[data-act=gridset][data-id="1"]').click();
         eq(state.grid, 1, '編成 2');
     `);
@@ -551,9 +554,38 @@ test('売る: 持ち物の画面から素材を売れる', async () => {
         ok($('itemDialog').open, '開く');
         const y = state.yen;
         $('itemDialog').querySelector('[data-act=sell][data-n="10"]').click();
-        eq(have('g0c'), 5, '10 売った'); eq(state.yen, y + ITEM_BY_ID.g0c.sell * 10, '円');
+        eq(have('g0c'), 5, '10 売った'); eq(state.yen, y + sellPrice('g0c') * 10, '円');
+        ok($('itemDialog').textContent.includes('今日の相場'), '相場を出す');
         $('itemDialog').querySelector('[data-act=sell][data-n="5"]').click();
         eq(have('g0c'), 0, '全部売った'); ok(!$('itemDialog').open, '無くなったら閉じる');
+    `);
+});
+
+test('世界: 回復薬の支給と薬局、救護班の治療費、買取の相場', async () => {
+    await open();
+    await run(`
+        ${STRONG}
+        state.hrank = 2;
+        startQuest({ kind: 'gate', g: 0, f: 1 });
+        eq(battle.potions, potionSupply(2), 'ランクに応じて支給');
+        battle.enemy.hp = battle.enemy.maxHp = 1e9;
+        battle.potions = 0; state.meds = 0; battle.php = 1;
+        ok(!act('potion'), '支給を使い切って買った分も無いと使えない');
+        state.yen = MED_PRICE * 5; selectTab('explore');
+        document.querySelector('[data-act=buymed][data-n="5"]').click();
+        eq(state.meds, 5, '薬局で買える'); eq(state.yen, 0, '円が減る');
+        for (let i = 0; i < MED_CARRY; i++) { battle.php = 1; ok(act('potion'), '買った分を使う'); }
+        battle.php = 1; ok(!act('potion'), '持ち込める数まで'); eq(state.meds, 5 - MED_CARRY, '残りは取っておける');
+        state.yen = 1e9; battle.php = 1; battle.buffs = {}; battle.enemy.ct = battle.enemy.ctMax - 1; act('attack');
+        eq(battle.over, 'lose', '負ける');
+        eq(state.yen, 1e9 - rescueFee(battle.info.d), '治療費を払う');
+        closeBattle();
+        state.yen = 3; startQuest({ kind: 'gate', g: 0, f: 1 }); battle.php = 1; battle.buffs = {}; battle.enemy.hp = 1e9; battle.enemy.ct = battle.enemy.ctMax - 1; act('attack');
+        eq(state.yen, 0, '持っている分まで');
+        const rates = ITEMS.map((it) => marketRate(it.id));
+        ok(rates.every((r) => r >= 0.7 && r <= 1.4), '相場は 70% から 140%');
+        ok(new Set(rates).size > 3, '素材ごとに違う');
+        eq(marketRate('g0c'), marketRate('g0c'), '同じ日は同じ');
     `);
 });
 

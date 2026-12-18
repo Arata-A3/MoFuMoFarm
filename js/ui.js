@@ -187,7 +187,7 @@ function battleFull() {
     else {
         foot = `<div class="abils">${abil}</div>
         <div class="acts">
-            <button class="btn potion" data-act="potion" ${b.potions <= 0 || b.php >= b.pmax ? 'disabled' : ''}>${icon('potion')}<span>回復薬 ${b.potions}</span></button>
+            <button class="btn potion" data-act="potion" ${potionsLeft(b) <= 0 || b.php >= b.pmax ? 'disabled' : ''}>${icon('potion')}<span>回復薬 ${potionsLeft(b)}</span></button>
             <button class="btn primary attack ${ready ? 'ougi' : ''}" data-act="attack">${ready ? `<b>${esc(st.ougiName)}</b>` : '<b>攻撃</b>'}</button>
         </div>`;
     }
@@ -227,15 +227,15 @@ function resultPanel() {
     if (b.over === 'win') {
         const got = Object.entries(b.got).sort((x, y) => ITEM_BY_ID[y[0]].rarity - ITEM_BY_ID[x[0]].rarity);
         body = `<div class="result win"><h3>クリア</h3>
-            <p>${yen(b.yen)}<span>経験 ${fmt(b.exp)}</span></p>
+            <p>${q.kind === 'raid' ? '<span>依頼料</span>' : ''}${yen(b.yen)}<span>経験 ${fmt(b.exp)}</span></p>
             ${b.weapons.length ? `<div class="uses">${b.weapons.map((id) => `<span class="chip rare-hit">${weaponArt(id, 'sm')}<span>${esc(WEAPON_BY_ID[id].name)}</span>${rarTag(WEAPON_BY_ID[id].rar)}</span>`).join('')}</div>` : ''}
             <div class="uses">${got.map(([id, n]) => itemChip(id, n)).join('') || '<span class="muted">素材はなし</span>'}</div>
-            ${b.ups.length ? `<p class="good">能力の盤の点 +${b.ups.length}</p>` : ''}
+            ${b.ups.length ? `<p class="good">伸びしろ +${b.ups.length}</p>` : ''}
             ${b.rankUp ? `<p class="good">探索者ランク ${HUNTER_RANKS[b.rankUp]} に認定</p>` : ''}
-            ${b.raid ? `<p class="raid-note">${icon('raid')}<span>${esc(RAIDS[b.raid.el].name)}が現れた</span></p>` : ''}
+            ${b.raid ? `<p class="raid-note">${icon('raid')}<span>緊急討伐の依頼 ${esc(RAIDS[b.raid.el].name)}</span></p>` : ''}
         </div>`;
     } else if (b.over === 'lose') {
-        body = `<div class="result lose"><h3>敗北</h3><p class="muted">${q.kind === 'raid' ? '与えた傷は残っています。' : '武器を鍛えるか、編成を見直してください。'}</p></div>`;
+        body = `<div class="result lose"><h3>敗北</h3><p>救護班に外へ運び出された。${b.fee ? `治療費 ${yen(b.fee)}` : ''}</p><p class="muted">${q.kind === 'raid' ? '与えた傷は残っています。' : '武器を鍛えるか、編成を見直してください。'}</p></div>`;
     } else body = `<div class="result"><h3>撤退</h3></div>`;
     const s = session && session.clears > 1 ? `<p class="muted session">続けて ${session.clears} 回クリア・レア ${session.rares} 回</p>` : '';
     let next = '';
@@ -246,9 +246,16 @@ function resultPanel() {
 }
 
 // ---------- 探索 ----------
+// 出発の準備。対策室の支給と、薬局で買って持ち込む回復薬
+function prepCard(st) {
+    const btn = (n) => `<button class="btn sm" data-act="buymed" data-n="${n}" ${state.yen >= MED_PRICE * n && state.meds + n <= MED_MAX ? '' : 'disabled'}>${n} 本 ${yen(MED_PRICE * n)}</button>`;
+    return `<div class="card prep"><h3>${icon('potion')}<span>出発の準備</span></h3>
+        <p class="muted">回復薬は出発のたびに対策室から ${st.potions} 本支給されます。使い切ったら、薬局で買った分を 1 回に ${MED_CARRY} 本まで使えます。</p>
+        <div class="prep-row"><span>薬局の回復薬 <b>${fmt(state.meds)}</b> 本</span><div class="btn-row">${btn(1)}${btn(5)}</div></div></div>`;
+}
 function renderExplore() {
     const st = calcStats();
-    let html = powerCard(st);
+    let html = powerCard(st) + prepCard(st);
     const pw = power(st);
     GATES.forEach((g, i) => {
         const done = state.cleared[i];
@@ -277,9 +284,9 @@ function renderExplore() {
 // ---------- レイド ----------
 function renderRaid() {
     const now = Date.now();
-    let html = `<div class="card"><h3>${icon('raid')}<span>レイド</span></h3><p class="muted">クエストを終えると、ときどき大物が現れます。${RAID_TIME / 60} 分で消えますが、与えた傷は残るので、何度でも挑めます。倒すと核片が手に入り、まれに核や強い武器を落とします。</p></div>`;
+    let html = `<div class="card"><h3>${icon('raid')}<span>緊急討伐の依頼</span></h3><p class="muted">ゲートから大物があふれ出すと、対策室から緊急討伐の依頼が出ます。期限は付近の避難が終わるまでの ${RAID_TIME / 60} 分。与えた傷は残るので、何度でも挑めます。倒すと依頼料と核片が手に入り、まれに核や強い武器を落とします。</p></div>`;
     if (gatesCleared() < 1) return html + `<p class="empty">どこかのゲートを越えると、レイドが現れるようになります</p>`;
-    if (!state.raids.length) return html + `<p class="empty">いまは何も現れていません</p>`;
+    if (!state.raids.length) return html + `<p class="empty">いまは依頼が出ていません</p>`;
     state.raids.forEach((r) => {
         const R = RAIDS[r.el];
         const fighting = battle && !battle.over && battle.q.kind === 'raid' && battle.q.rid === r.rid;
@@ -287,7 +294,7 @@ function renderRaid() {
             <div class="raid-row">${enemyArt(R.shape, r.el, 'sm', true)}
             <div class="raid-body"><div class="raid-title">${elMark(r.el)}<b>${esc(R.name)}</b><span class="rec ${tone(power(), recPower(r.d) * 2)}">目安 ${fmt(recPower(r.d) * 2)}</span></div>
             ${bar(r.hp / r.maxHp, 'enemy-hp')}
-            <div class="raid-sub"><span>残り ${pct(r.hp / r.maxHp)}</span><span>${icon('clock')}${fmtDur((r.until - now) / 1000)}</span></div></div></div>
+            <div class="raid-sub"><span>残り ${pct(r.hp / r.maxHp)}</span><span>${icon('clock')}避難完了まで ${fmtDur((r.until - now) / 1000)}</span></div></div></div>
             <button class="btn primary" data-act="raid" data-id="${r.rid}" ${fighting ? 'disabled' : ''}>${fighting ? '戦っています' : '挑む'}</button>
         </div>`;
     });
@@ -310,7 +317,8 @@ function renderGrid() {
     html += main ? weaponTile(main, 'slotmain', '<span class="slot-tag">メイン</span>') : `<button class="wtile empty" data-act="slotmain">メイン</button>`;
     g.subs.forEach((u) => { const s = winst(u); if (s) html += weaponTile(s, 'slotsub', WEAPON_BY_ID[s.id].el === st.el ? '' : '<span class="slot-tag off">属性違い</span>'); });
     for (let i = g.subs.length + 1; i < slots; i++) html += `<button class="wtile empty" data-act="slotsub" data-id="">${icon('up')}<span>空き</span></button>`;
-    if (slots < SLOT_MAX) html += `<button class="wtile empty buy" data-act="buyslot" ${state.yen >= slotCost(slots) ? '' : 'disabled'}>${icon('up')}<span>枠を増やす</span>${yen(slotCost(slots))}</button>`;
+    if (slots < slotCap()) html += `<button class="wtile empty buy" data-act="buyslot" ${state.yen >= slotCost(slots) ? '' : 'disabled'}>${icon('up')}<span>携行許可を申請</span><small>手数料</small>${yen(slotCost(slots))}</button>`;
+    else if (slots < SLOT_MAX) html += `<div class="wtile empty buy locked">${icon('lock')}<span>ランク ${HUNTER_RANKS[permitRank(slots + 1)]} で申請できる</span></div>`;
     html += `</div>`;
     return html;
 }
@@ -344,8 +352,8 @@ function renderBoard() {
     const free = bpFree();
     const sel = boardSel && BOARD_BY_KEY[boardSel];
     let html = `<div class="card board-card">
-        <div class="board-top"><div><small>残りの点</small><b>${fmt(free)}</b></div><div><small>取ったマス</small><b>${Object.keys(state.board).length + 1}/${BOARD.length}</b></div>
-            <div class="bexp"><small>戦って経験を積むと、点と素の力が増える</small>${bar(state.lv >= LV_MAX ? 1 : state.exp / lvExpNeed(state.lv), 'thin exp')}</div></div>
+        <div class="board-top"><div><small>伸びしろ</small><b>${fmt(free)}</b></div><div><small>取ったマス</small><b>${Object.keys(state.board).length + 1}/${BOARD.length}</b></div>
+            <div class="bexp"><small>戦って経験を積むと、伸びしろと素の力が増える</small>${bar(state.lv >= LV_MAX ? 1 : state.exp / lvExpNeed(state.lv), 'thin exp')}</div></div>
         <div class="board" role="grid">${BOARD.map((n) => {
             const ns = nodeState(n);
             return `<button class="node ${ns} ${n.abil ? 'ab' : 'st-' + n.stat} ${boardSel === n.key ? 'sel' : ''}" data-act="node" data-id="${n.key}" data-key="n${n.key}" aria-label="${n.abil ? esc(ABIL_BY_ID[n.abil].name) : esc(n.desc)}">${nodeLabel(n)}${ns === 'own' || n.key === BOARD_CENTER ? '' : `<i class="cost">${n.cost}</i>`}</button>`;
@@ -355,14 +363,14 @@ function renderBoard() {
         const a = sel.abil && ABIL_BY_ID[sel.abil];
         const title = a ? a.name : sel.name;
         const desc = a ? `${a.desc(a.v(state.abil[a.id] || 1))}・${abilCd(a, state.abil[a.id] || 1)} ターンごと` : sel.desc;
-        const btn = ns === 'own' ? '<span class="tag on">取得済み</span>'
+        const btn = ns === 'own' ? '<span class="tag on">身につけた</span>'
             : ns === 'far' ? '<span class="tag">となりのマスを取ると取れる</span>'
-            : `<button class="btn primary sm" data-act="take" data-id="${sel.key}" ${ns === 'can' ? '' : 'disabled'}>${icon('up')}<span>${sel.cost} 点で取る</span></button>`;
+            : `<button class="btn primary sm" data-act="take" data-id="${sel.key}" ${ns === 'can' ? '' : 'disabled'}>${icon('up')}<span>伸びしろ ${sel.cost} で訓練する</span></button>`;
         html += `<div class="node-info"><div class="row-body"><b>${esc(title)}</b><small>${esc(desc)}</small></div>${btn}</div>`;
     }
     html += `<div class="btn-row">
-        <button class="btn" data-act="deepconv" ${have('deep') >= DEEP_PER_POINT ? '' : 'disabled'}>深層の結晶 ${DEEP_PER_POINT} 個を 1 点に換える</button>
-        <button class="btn ghost" data-act="breset" ${bpSpent() ? '' : 'disabled'}>盤を振り直す</button></div></div>`;
+        <button class="btn" data-act="deepconv" ${have('deep') >= DEEP_PER_POINT ? '' : 'disabled'}>深層の結晶 ${DEEP_PER_POINT} 個で伸びしろ +1</button>
+        <button class="btn ghost" data-act="breset" ${bpSpent() ? '' : 'disabled'}>訓練をやり直す</button></div></div>`;
     // 能力を付ける・鍛える
     html += `<h3 class="sub">付ける能力 ${state.equip.length}/${abilSlots()}</h3><div class="list">`;
     ABILITIES.filter((a) => abilOwned(a.id)).forEach((a) => {
@@ -410,6 +418,7 @@ function renderBag() {
             <button class="btn ghost" data-act="sellN">${icon('trash')}<span>強くしていない N の武器をまとめて売る</span></button>`;
     } else if (bagTab === 'items') {
         const ids = ITEMS.filter((it) => have(it.id) > 0).map((it) => it.id);
+        html += `<div class="hero-say">${personArt('miyauchi')}<p>宮内の買取カウンターだよ。相場は日ごとに変わるから、高い日に売りな。</p></div>`;
         html += ids.length ? `<div class="grid">${ids.map((id) => `<button class="tile r${ITEM_BY_ID[id].rarity}" data-act="item" data-id="${id}">${itemArt(id)}<span>${esc(ITEM_BY_ID[id].name)}</span><b>${fmt(have(id))}</b></button>`).join('')}</div>` : '<p class="empty">まだ何も持っていません</p>';
     } else {
         html += `<p class="muted">集めた武器 ${Object.keys(state.dex).length}/${WEAPONS.length}</p><div class="grid">${WEAPONS.map((w) => state.dex[w.id]
@@ -419,9 +428,9 @@ function renderBag() {
     return html;
 }
 
-// ---------- 目標 ----------
+// ---------- 依頼 ----------
 function rewardText(r) {
-    return Object.entries(r).map(([k, v]) => (k === 'yen' ? `${fmt(v)} 円` : `${ITEM_BY_ID[k].name} ${Math.max(1, Math.round(v))}`)).join('・');
+    return Object.entries(r).map(([k, v]) => (k === 'yen' ? `依頼料 ${fmt(v)} 円` : `${ITEM_BY_ID[k].name} ${Math.max(1, Math.round(v))}`)).join('・');
 }
 function renderGoals() {
     const list = GOALS.slice().sort((a, b) => (goalReady(b) - goalReady(a)) || (!!state.goals[a.id] - !!state.goals[b.id]));
@@ -429,8 +438,8 @@ function renderGoals() {
     list.forEach((g) => {
         const done = !!state.goals[g.id], ready = goalReady(g);
         const v = Math.min(goalValue(g), g.n);
-        html += `<div class="row goal ${done ? 'done' : ''}" data-key="go-${g.id}"><div class="row-body"><b>${esc(g.title)}</b><small>${esc(rewardText(g.reward))}</small>${done ? '' : bar(v / g.n, 'thin')}</div>
-            ${done ? `<span class="tag on">${icon('check')}</span>` : ready ? `<button class="btn primary sm" data-act="goal" data-id="${g.id}">受け取る</button>` : `<small class="muted">${fmt(v)}/${fmt(g.n)}</small>`}</div>`;
+        html += `<div class="row goal ${done ? 'done' : ''}" data-key="go-${g.id}">${personArt(g.who)}<div class="row-body"><small class="who">${esc(PEOPLE[g.who].name)}・${esc(PEOPLE[g.who].role)}</small><b>${esc(g.title)}</b><small>${esc(rewardText(g.reward))}</small>${done ? '' : bar(v / g.n, 'thin')}</div>
+            ${done ? `<span class="tag on">${icon('check')}</span>` : ready ? `<button class="btn primary sm" data-act="goal" data-id="${g.id}">報告する</button>` : `<small class="muted">${fmt(v)}/${fmt(g.n)}</small>`}</div>`;
     });
     html += `</div><h3 class="sub">記録</h3><dl class="statl">
         <dt>倒した敵</dt><dd>${fmt(state.stats.kills)}</dd><dt>クリア</dt><dd>${fmt(state.stats.stages)}</dd><dt>レイド</dt><dd>${fmt(state.stats.raids)}</dd><dt>レア</dt><dd>${fmt(state.stats.rare)}</dd><dt>遊んだ時間</dt><dd>${fmtDur(state.stats.playSec)}</dd></dl>
@@ -556,7 +565,7 @@ function openPicker(target) {
 let itemId = null;
 function openItem(id) { itemId = id; renderItemDialog(); openDialog($('itemDialog')); }
 function renderItemDialog() {
-    const it = ITEM_BY_ID[itemId], n = have(itemId);
+    const it = ITEM_BY_ID[itemId], n = have(itemId), p = sellPrice(itemId);
     const uses = [];
     WEAPONS.forEach((w) => {
         const c = craftCost(w);
@@ -566,12 +575,12 @@ function renderItemDialog() {
     if (it.exp) uses.push(`武器の経験 ${fmt(it.exp)}`);
     const html = `${dlgHead(esc(it.name))}
     <div class="dlg-body">
-        <div class="item-top">${itemArt(itemId, 'lg')}<div><p>${esc(it.desc)}</p><p class="muted"><span class="rtag r${it.rarity}">${RARITY[it.rarity].name}</span>・売値 ${yen(it.sell)}</p><p>持っている数 <b>${fmt(n)}</b></p></div></div>
+        <div class="item-top">${itemArt(itemId, 'lg')}<div><p>${esc(it.desc)}</p><p class="muted"><span class="rtag r${it.rarity}">${RARITY[it.rarity].name}</span>・今日の相場 ${Math.round(marketRate(itemId) * 100)}%</p><p>持っている数 <b>${fmt(n)}</b></p></div></div>
         ${uses.length ? `<h3 class="sub">使い道</h3><ul class="plain">${uses.slice(0, 8).map((u) => `<li>${esc(u)}</li>`).join('')}</ul>` : ''}
-        ${n > 0 ? `<h3 class="sub">売る</h3><div class="btn-row">
-            <button class="btn" data-act="sell" data-n="1">1 つ ${yen(it.sell)}</button>
-            ${n >= 10 ? `<button class="btn" data-act="sell" data-n="10">10 ${yen(it.sell * 10)}</button>` : ''}
-            <button class="btn danger" data-act="sell" data-n="${n}">全部 ${yen(it.sell * n)}</button></div>` : ''}
+        ${n > 0 ? `<h3 class="sub">買取カウンターで売る</h3><div class="btn-row">
+            <button class="btn" data-act="sell" data-n="1">1 つ ${yen(p)}</button>
+            ${n >= 10 ? `<button class="btn" data-act="sell" data-n="10">10 ${yen(p * 10)}</button>` : ''}
+            <button class="btn danger" data-act="sell" data-n="${n}">全部 ${yen(p * n)}</button></div>` : ''}
     </div>`;
     morph($('itemDialog'), html);
 }
@@ -768,13 +777,20 @@ function drainEvents() {
             toast(`探索者ランク ${HUNTER_RANKS[ev.r]} に認定<br>支給 ${fmt(g.yen)} 円・${ITEM_BY_ID.whet.name} ${g.whet}・${ITEM_BY_ID.awk.name} ${g.awk}`, 'rare');
             continue;
         }
+        if (ev.type === 'raid') {
+            toast(`ニュース速報<br>${esc(RAIDS[ev.r.el].name)}がゲートからあふれ出した。緊急討伐の依頼が出ています`, 'rare');
+            continue;
+        }
+        if (ev.type === 'lose') {
+            toast(`救護班に運び出された${ev.fee ? `<br>治療費 ${fmt(ev.fee)} 円` : ''}`, 'bad');
+            continue;
+        }
         if (ev.type !== 'win') continue;
         const msgs = [];
         if (ev.weapons.length) msgs.push(`${ev.weapons.map((id) => `${esc(WEAPON_BY_ID[id].name)}`).join('・')}を手に入れた`);
         const rare = [...new Set(ev.rares)].filter((id) => ITEM_BY_ID[id].rarity >= 3);
         if (rare.length) msgs.push(`${rare.map((id) => esc(ITEM_BY_ID[id].name)).join('・')}が出た`);
-        if (ev.ups.length) msgs.push(`能力の盤の点 +${ev.ups.length}`);
-        if (ev.raid) msgs.push(`レイド「${esc(RAIDS[ev.raid.el].name)}」が現れた`);
+        if (ev.ups.length) msgs.push(`伸びしろ +${ev.ups.length}`);
         if (msgs.length) toast(msgs.join('<br>'), ev.weapons.length || rare.length ? 'rare' : 'good');
     }
     return any;
@@ -826,11 +842,12 @@ function onAct(btn) {
         case 'abilup': if (abilLvUp(id)) toast(`${esc(ABIL_BY_ID[id].name)}が Lv ${state.abil[id]} になった`, 'good'); break;
         case 'node': boardSel = boardSel === id ? null : id; changed = false; break;
         case 'take': if (takeNode(id)) { const n = BOARD_BY_KEY[id]; if (n.abil) toast(`能力「${esc(ABIL_BY_ID[n.abil].name)}」を覚えた`, 'good'); } break;
-        case 'buyslot': if (buySlot()) toast(`武器の枠が ${state.slots} になった`, 'good'); break;
-        case 'deepconv': if (convertDeep()) toast('能力の盤の点が 1 つ増えた', 'good'); break;
-        case 'breset': if (confirm('能力の盤をすべて振り直します。点はすべて戻ります。よろしいですか？')) { resetBoard(); boardSel = null; } break;
+        case 'buyslot': if (buySlot()) toast(`携行許可が下りた<br>持ち込める武器 ${state.slots} 本`, 'good'); break;
+        case 'buymed': { const n = buyMed(Number(btn.dataset.n)); if (n) toast(`薬局で回復薬を ${n} 本買った`); break; }
+        case 'deepconv': if (convertDeep()) toast('伸びしろ +1', 'good'); break;
+        case 'breset': if (confirm('訓練をすべてやり直します。伸びしろはすべて戻ります。よろしいですか？')) { resetBoard(); boardSel = null; } break;
         case 'craft': { const w = craftWeapon(id); if (w) toast(`${esc(WEAPON_BY_ID[id].name)}を作った`, 'good'); break; }
-        case 'goal': { const g = claimGoal(id); if (g) toast(`目標「${esc(g.title)}」を達成<br>${esc(rewardText(g.reward))}`, 'good'); break; }
+        case 'goal': { const g = claimGoal(id); if (g) toast(`依頼「${esc(g.title)}」を達成<br>${esc(rewardText(g.reward))}`, 'good'); break; }
         case 'story': showAllStory(); changed = false; break;
         default: changed = false;
     }
@@ -881,8 +898,9 @@ function onDialogAct(btn, dialog) {
         return;
     }
     if (act === 'sell') {
-        const y = sellItem(itemId, Number(btn.dataset.n));
-        if (y) toast(`${fmt(y)} 円で売った`);
+        const sn = Math.min(Number(btn.dataset.n), have(itemId));
+        const y = sellItem(itemId, sn);
+        if (y) toast(`買取明細<br>${esc(ITEM_BY_ID[itemId].name)} ${fmt(sn)} 個  ${fmt(y)} 円`);
         saveGame(); Sync.touch();
         if (have(itemId) <= 0) dialog.close(); else renderItemDialog();
         renderAll();
@@ -939,7 +957,7 @@ function tick() {
     state.lastTick = now;
     if (dt < 600) state.stats.playSec += dt;
     let changed = false;
-    if (expireRaids()) { toast('レイドがひとつ消えました'); changed = true; }
+    if (expireRaids()) { toast('避難が終わった。緊急討伐はほかの探索者に引き継がれた'); changed = true; }
     // オート: 裏に回っていても動く。裏では呼ばれる間が空くので、過ぎた時間の分をまとめて動かす。物語などを開いている間は止める
     if (battle && state.auto && !anyDialogOpen()) {
         let n = Math.min(AUTO_CATCHUP, Math.floor((now - autoAt) / AUTO_MS));

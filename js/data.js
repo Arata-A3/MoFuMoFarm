@@ -277,10 +277,12 @@ const CHARGE_GAIN = [10, 22, 37]; // 一回・二回・三回攻撃で溜まる�
 // 経験の段。1 段上がるごとに能力の盤の点が 1 つ増える
 const LV_MAX = 300;
 const lvExpNeed = (r) => Math.round(20 * Math.pow(r, 1.8));
-// 武器の枠。円で増やす
+// 武器の携行許可。ゲートに持ち込める武器の数で、申請の手数料を払って増やす。ランクで申請できる数の上限が開く
 const SLOT_MIN = 3;
 const SLOT_MAX = 10;
 const slotCost = (n) => Math.round(3000 * Math.pow(4, n - SLOT_MIN));
+const permitMax = (hrank) => Math.min(SLOT_MAX, SLOT_MIN + 1 + hrank);
+const permitRank = (n) => Math.max(0, n - SLOT_MIN - 1); // n 本の許可を申請できるランク
 // 探索者ランク。越えたゲートの格で決まる。上がると支給がある
 const HUNTER_RANKS = ['E', 'D', 'C', 'B', 'A', 'S', 'SS'];
 const RANK_REWARD = [null,
@@ -291,8 +293,14 @@ const RANK_REWARD = [null,
     { yen: 20000000, whet: 15, awk: 15 },
     { yen: 80000000, whet: 25, awk: 25 }];
 const ABIL_SLOTS = 2;
-const POTIONS = 2;
+// 回復薬。対策室から出発のたびにランクに応じて支給される。足りない分は薬局で買って持ち込む
+const potionSupply = (hrank) => 2 + Math.floor(hrank / 2);
 const POTION_HEAL = 0.4;
+const MED_PRICE = 300;   // 薬局の回復薬 1 本の値段
+const MED_CARRY = 3;     // 1 回の出発で持ち込める、買った回復薬の数
+const MED_MAX = 99;      // 買って置いておける数
+// 負けたとき、救護班に運び出される。治療費はその階で得られる円の 2 回分
+const rescueFee = (d) => Math.round(stageYen(d) * 2);
 const GRID_SETS = 3;
 
 // ---------- 能力 ----------
@@ -380,6 +388,9 @@ const STORY = {
     reg: [
         ['hayase', '{name}さん、登録しました。ランクは E からです。'],
         ['hayase', 'ランクは、越えたゲートの格で決まります。強い人ほど、上のランクに認められる。それだけです。'],
+        ['hayase', '病院の適合検査の結果も届いています。あなたの伸びしろを測ったものです。'],
+        ['hayase', '伸ばし方は、あなたの訓練しだいです。戦って経験を積むほど、伸びしろは増えます。'],
+        ['hayase', '武器の携行許可は 3 本から。回復薬は出発のたびに支給します。足りなければ薬局で買ってください。'],
         ['hayase', '街のあちこちにゲートが開いています。どこから入るかは、あなたに任せます。'],
     ],
     in0: [
@@ -418,6 +429,7 @@ const STORY = {
 };
 
 // ---------- 目標 ----------
+// 依頼。対策室などからの依頼で、果たすと依頼料などが払われる。who は依頼主
 const GOALS = [];
 [500, 1000, 3000, 10000, 30000, 100000, 300000].forEach((n, i) => GOALS.push({ id: 'power' + n, title: `戦力 ${n.toLocaleString('ja-JP')}`, type: 'power', n, reward: { yen: Math.round(5000 * Math.pow(4, i)), awk: 2 + i * 2 } }));
 GATES.forEach((g, i) => GOALS.push({ id: 'gate' + i, title: `${g.name}を越える`, type: 'gate', n: i + 1, reward: { yen: Math.round(300 * Math.pow(1.6, i)), whet: 1 + Math.floor(i / 2) } }));
@@ -427,4 +439,6 @@ GATES.forEach((g, i) => GOALS.push({ id: 'gate' + i, title: `${g.name}を越え�
 [5, 10, 20, 30, 45].forEach((n) => GOALS.push({ id: 'arms' + n, title: `武器を ${n} 種類集める`, type: 'arms', n, reward: { yen: 400 * n, ms2: n } }));
 [1, 5, 10].forEach((n) => GOALS.push({ id: 'uncap' + n, title: `上限まで解放した武器 ${n} 本`, type: 'uncap', n, reward: { whet: 3 * n } }));
 [1000, 10000, 50000].forEach((n) => GOALS.push({ id: 'kill' + n, title: `敵を ${n.toLocaleString('ja-JP')} 体倒す`, type: 'kill', n, reward: { yen: 5 * n, awk: n / 1000 } }));
+const GOAL_WHO = { power: 'hayase', gate: 'hayase', raid: 'hayase', deep: 'kuga', rare: 'miyauchi', arms: 'miyauchi', uncap: 'kuga', kill: 'kuga' };
+GOALS.forEach((g) => { g.who = GOAL_WHO[g.type]; });
 const GOAL_BY_ID = Object.fromEntries(GOALS.map((g) => [g.id, g]));
