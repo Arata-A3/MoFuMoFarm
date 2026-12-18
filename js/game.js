@@ -1,7 +1,7 @@
 // ゲームの中身: 状態・戦い・落とし物・レイド・武器の強化・保存
 'use strict';
 
-const APP_VERSION = '3.20';
+const APP_VERSION = '3.21';
 const SAVE_VERSION = 2;
 const AUTO_MS = 600;           // オートで 1 回動くまでの間
 const AUTO_CATCHUP = 6000;     // 裏に回っていた分をまとめて動かす上限の回数
@@ -854,6 +854,7 @@ const CHAT_FIRST_TALK = [5, 10];       // 出会ってから最初の雑談ま�
 function friendLv(who) {
     const c = state.chat[who];
     if (!c) return 0;
+    if (c.love) return FRIEND_LOVE;
     let lv = 0;
     FRIEND_LV.forEach((need, i) => { if (c.fp >= need) lv = i; });
     return lv;
@@ -879,13 +880,23 @@ function addFriend(who, n, now) {
     }
     return lv > before;
 }
+const lover = () => Object.keys(state.chat).find((who) => state.chat[who].love) || null;
+// 告白が届くか: 親友になり、まだ恋人がいなくて、待ってもらった時間が過ぎた
+const canConfess = (who, now) => !!CHAT[who].confess && friendLv(who) === FRIEND_LV.length - 1 && !lover() && now >= (state.chat[who].confessAt || 0);
+// 返事を待っている話の、返事 2 つ
+function talkPairs(who, talk) {
+    if (talk === 'greet') return CHAT[who].greet[1];
+    if (talk === 'confess') return CHAT[who].confess[1];
+    const t = talkDef(who, talk);
+    return t ? t[1] : null;
+}
 function chatPush(c, e) {
     c.log.push(e);
     if (c.log.length > CHAT_LOG_MAX) c.log.splice(0, c.log.length - CHAT_LOG_MAX);
 }
 function meet(who, now) {
     const c = { log: [], unread: 1, fp: 0, goal: null, next: 0, talk: 'greet', talkAt: now + rnd(...CHAT_FIRST_TALK) * 60000, used: [],
-        prior: GOALS.filter((g) => g.who === who && state.goals[g.id]).length };
+        prior: GOALS.filter((g) => g.who === who && state.goals[g.id]).length, confessAt: 0 };
     chatPush(c, { t: now, text: CHAT[who].greet[0] });
     state.chat[who] = c;
 }
@@ -916,8 +927,12 @@ function chatTick(now) {
             if (g) { c.goal = g.id; chatPush(c, { t: now, g: g.id }); c.unread++; got.push(who); continue; }
             c.next = now + 600000;
         }
-        if (c.talk === null && now >= c.talkAt) {
-            const all = def.talks.map((_, i) => i).concat(friendLv(who) >= FRIEND_TALK2 ? def.talks2.map((_, i) => def.talks.length + i) : []);
+        if (c.talk === null && now >= c.talkAt && canConfess(who, now)) {
+            c.talk = 'confess';
+            chatPush(c, { t: now, text: def.confess[0] }); c.unread++; got.push(who);
+        } else if (c.talk === null && now >= c.talkAt) {
+            const lv = friendLv(who), n1 = def.talks.length, n2 = n1 + def.talks2.length;
+            const all = talkList(who).map((_, i) => i).filter((i) => i < n1 || (i < n2 ? lv >= FRIEND_TALK2 : lv >= FRIEND_LOVE));
             let free = all.filter((i) => !c.used.includes(i));
             if (!free.length) { c.used = c.used.slice(-1); free = all.filter((i) => !c.used.includes(i)); }
             const i = pick(free);
@@ -931,8 +946,9 @@ function chatTick(now) {
 function chatReply(who, i, now = Date.now()) {
     const c = state.chat[who];
     if (!c || c.talk === null) return false;
-    const pair = (c.talk === 'greet' ? CHAT[who].greet[1] : talkDef(who, c.talk)[1])[i];
+    const pair = (talkPairs(who, c.talk) || [])[i];
     if (!pair) return false;
+    if (c.talk === 'confess') return confessReply(who, i, pair, now);
     const like = CHAT[who].likes[c.talk === 'greet' ? 0 : 1 + c.talk] === i;
     chatPush(c, { t: now, me: 1, text: pair[0] });
     chatPush(c, Object.assign({ t: now + 1, text: pair[1] }, like ? { like: 1 } : {}));
@@ -942,6 +958,21 @@ function chatReply(who, i, now = Date.now()) {
     c.talkAt = now + rnd(...CHAT_TALK_WAIT) * 60000;
     return true;
 }
+// 告白への返事。1 つ目なら恋人になり、2 つ目なら少し待ってもらう
+function confessReply(who, i, pair, now) {
+    const c = state.chat[who];
+    chatPush(c, { t: now, me: 1, text: pair[0] });
+    chatPush(c, { t: now + 1, text: pair[1] });
+    c.talk = null;
+    c.talkAt = now + rnd(...CHAT_TALK_WAIT) * 60000;
+    if (i === 0) {
+        c.love = 1;
+        const r = FRIEND_GIFT[FRIEND_LOVE];
+        grant(r);
+        chatPush(c, { t: now + 2, text: CHAT[who].loveGift, r, up: FRIEND_LOVE });
+    } else c.confessAt = now + CONFESS_WAIT * 1000;
+    return true;
+}
 // 頼まれている依頼を報告する。返り値: 果たした依頼
 function chatReport(who, now = Date.now()) {
     const c = state.chat[who];
@@ -949,8 +980,9 @@ function chatReport(who, now = Date.now()) {
     const g = r && claimGoal(c.goal, r);
     if (!g) return null;
     chatPush(c, { t: now, me: 1, g: g.id });
-    const close = friendLv(who) >= FRIEND_THANKS2 && chance(0.5);
-    chatPush(c, { t: now + 1, text: pick(close ? CHAT[who].thanks2 : CHAT[who].thanks[g.type]), r });
+    const lv = friendLv(who);
+    const lines = lv >= FRIEND_LOVE && chance(0.6) ? CHAT[who].thanks3 : lv >= FRIEND_THANKS2 && chance(0.5) ? CHAT[who].thanks2 : CHAT[who].thanks[g.type];
+    chatPush(c, { t: now + 1, text: pick(lines), r });
     c.goal = null;
     c.next = now + rnd(...CHAT_GOAL_WAIT) * 1000;
     addFriend(who, FRIEND_GOAL, now + 1);
@@ -1060,9 +1092,10 @@ function mergeState(p) {
             .map((e) => Object.assign({ t: e.t }, e.me ? { me: 1 } : {}, typeof e.text === 'string' ? { text: e.text.slice(0, 200) } : { g: e.g }, e.r ? { r: reward(e.r) } : {},
                 e.like ? { like: 1 } : {}, Number.isInteger(e.up) && FRIEND_NAMES[e.up] ? { up: e.up } : {}));
         const goal = GOAL_BY_ID[c.goal] && GOAL_BY_ID[c.goal].who === who && !s.goals[c.goal] ? c.goal : null;
-        const talk = c.talk === 'greet' ? 'greet' : Number.isInteger(c.talk) && talkDef(who, c.talk) ? c.talk : null;
+        const talk = c.talk === 'greet' ? 'greet' : c.talk === 'confess' && CHAT[who].confess ? 'confess' : Number.isInteger(c.talk) && talkDef(who, c.talk) ? c.talk : null;
         s.chat[who] = { log, unread: Math.floor(num(c.unread)), fp: Math.floor(num(c.fp)), goal, next: num(c.next), talk, talkAt: num(c.talkAt),
-            used: (Array.isArray(c.used) ? c.used : []).filter((i) => Number.isInteger(i) && talkDef(who, i)), prior: Math.floor(num(c.prior)) };
+            used: (Array.isArray(c.used) ? c.used : []).filter((i) => Number.isInteger(i) && talkDef(who, i)), prior: Math.floor(num(c.prior)), confessAt: num(c.confessAt) };
+        if (c.love && CHAT[who].confess && !Object.values(s.chat).some((x) => x.love)) s.chat[who].love = 1;
     });
     const st = obj(p.stats);
     ['kills', 'stages', 'raids', 'rare', 'playSec'].forEach((k) => { s.stats[k] = num(st[k]); });
