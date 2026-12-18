@@ -82,7 +82,7 @@ async function run(body) {
     if (r.result.exceptionDetails) throw new Error(r.result.exceptionDetails.exception?.description?.split('\n')[0] || r.result.exceptionDetails.text);
     return r.result.result.value;
 }
-async function open({ width = 390, height = 844, hash = '', fresh = true, preset = null, keepStory = false } = {}) {
+async function open({ width = 390, height = 844, hash = '', fresh = true, preset = null, keepStory = false, keepHero = false } = {}) {
     await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: width < 769 });
     // 先に空のページへ移る（閉じる直前の自動保存が済んでから消すため）
     const blank = waitEvent('Page.loadEventFired');
@@ -98,6 +98,8 @@ async function open({ width = 390, height = 844, hash = '', fresh = true, preset
     await loaded;
     if (scriptId) await send('Page.removeScriptToEvaluateOnNewDocument', { identifier: scriptId });
     await run(`await until(() => window.__mfReady); window.__mfDialogGuardMs = 0;`);
+    // 主人公は決めておく
+    if (!keepHero) await run(`if (!state.hero) state.hero = 'h1'; if ($('heroDialog').open) $('heroDialog').close();`);
     // 最初の物語とお知らせは閉じておく
     if (!keepStory) await run(`await sleep(150); pendingStory.length = 0; ['storyDialog', 'noticeDialog'].forEach(id => { if ($(id).open) $(id).close(); });`);
 }
@@ -105,7 +107,7 @@ async function open({ width = 390, height = 844, hash = '', fresh = true, preset
 // ---------- テスト ----------
 const tests = [];
 const test = (name, fn) => tests.push({ name, fn });
-const TABS = ['explore', 'raid', 'grid', 'smith', 'bag', 'goals'];
+const TABS = ['explore', 'raid', 'grid', 'board', 'smith', 'bag', 'goals'];
 // すぐ勝てるように強くする
 const STRONG = `state.rank = 60; state.mpBonus = 0; calcStats; const w0 = winst(grid().main); w0.lv = 20;`;
 const winOnce = `
@@ -114,14 +116,23 @@ const winOnce = `
     ok(battle.over, '終わった');`;
 
 test('起動: エラーなく開き、版の表示と読み込みの ?v= がそろう', async () => {
-    await open({ keepStory: true });
+    await open({ keepStory: true, keepHero: true });
     await run(`
         eq($('appVersion').textContent, 'v' + APP_VERSION, '版の表示');
         const vs = [...document.querySelectorAll('script[src], link[rel=stylesheet]')].map(e => (e.src || e.href).match(/\\?v=([\\d.]+)/)?.[1]);
         ok(vs.every(v => v === APP_VERSION), '?v= が APP_VERSION とそろう: ' + vs.join(','));
         const j = await (await fetch('version.json')).json();
         eq(j.version, APP_VERSION, 'version.json');
-        eq(document.title, 'MoFuMoFarm', 'タイトル');
+        eq(document.title, 'モフモファーム', 'タイトル');
+        await until(() => $('heroDialog').open);
+        ok(!$('storyDialog').open, '主人公を先に選ぶ');
+        ok(HEROES().length >= 9, '主人公の絵');
+        $('heroDialog').dispatchEvent(new Event('cancel', { cancelable: true }));
+        ok($('heroDialog').open, '最初は閉じられない');
+        $('heroDialog').querySelector('[data-act=heropick][data-id=h3]').click();
+        $('heroDialog').querySelector('[data-act=herook]').click();
+        eq(state.hero, 'h3', '選んだ主人公');
+        ok(!$('heroDialog').open, '閉じる');
         await until(() => $('storyDialog').open);
         ok(state.story.start, '最初の物語');
         while ($('storyDialog').open) $('storyDialog').querySelector('[data-act=storynext]').click();
@@ -138,7 +149,10 @@ test('データ: 素材・武器・目標・物語が食い違わない', async 
         CRAFTABLE.forEach(w => Object.keys(craftCost(w).need).forEach(id => ok(ITEM_BY_ID[id], w.id + ' の材料 ' + id)));
         GOALS.forEach(g => Object.keys(g.reward).forEach(k => ok(k === 'yen' || ITEM_BY_ID[k], g.id + ' の報酬 ' + k)));
         Object.values(STORY).flat().forEach(([who]) => ok(PEOPLE[who], '物語の人 ' + who));
-        ABILITIES.forEach(a => ok(a.rank <= RANK_MAX, a.id));
+        ABILITIES.forEach(a => ok(a.id === 'slash' || ABIL_NODE[a.id], a.id + ' が盤にある'));
+        eq(BOARD.length, BOARD_N * BOARD_N, '盤のマス');
+        BOARD.forEach(n => ok(n.abil ? ABILITIES.some(a => a.id === n.abil) : Object.values(BOARD_STATS).some(x => x.key === n.stat), n.key));
+        PORTRAITS.forEach(id => ok(id.startsWith('h') || PEOPLE[id], '絵の人 ' + id));
         ok(WEAPON_BY_ID[STARTER_WEAPON], '最初の武器');
     `);
 });
@@ -172,7 +186,7 @@ test('戦い: 奥義・能力・回復薬・敵の大技が動く', async () => 
     await open();
     await run(`
         ${STRONG}
-        unlockAbilities(); state.equip = ['slash', 'focus']; state.abil.focus = 1;
+        state.board['2,3'] = true; state.equip = ['slash', 'focus']; state.abil.focus = 1;
         startQuest({ kind: 'gate', g: 0, f: 1 });
         battle.charge = 100; act('attack');
         ok(battle.charge < 100, '奥義でゲージを使う');
@@ -188,24 +202,49 @@ test('戦い: 奥義・能力・回復薬・敵の大技が動く', async () => 
     `);
 });
 
-test('オート・周回: 過ぎた時間の分だけまとめて動き、勝つたびにやり直す', async () => {
+test('オート: 見ている間だけ動き、勝ったら止まる。裏に回った分はまとめて進まない', async () => {
     await open();
     await run(`
         ${STRONG}
-        state.auto = true; state.repeat = true;
+        state.auto = true;
         startFrom({ kind: 'gate', g: 0, f: 1 });
         autoAt = Date.now() - 60000;
         tick();
-        ok(session.clears >= 2, '1 分で何度もクリア: ' + session.clears);
-        ok(state.stats.stages === session.clears, 'クリア数');
-        autoAt = Date.now() - 5 * 3600 * 1000;
-        const t0 = performance.now(); tick();
-        ok(performance.now() - t0 < 5000, '止まっていた分が長くても固まらない');
-        pendingStory.length = 0; if ($('storyDialog').open) $('storyDialog').close();
-        state.repeat = false; startFrom({ kind: 'gate', g: 0, f: 1 });
-        autoAt = Date.now() - 60000; tick();
-        eq(battle.over, 'win', '周回を切ると 1 回で止まる');
+        ok(!battle.over || battle.turn <= 1, '止まっていた分はまとめて進まない: ' + battle.turn);
+        ok(!('repeat' in state), '周回は無い');
+        Object.keys(STORY).forEach(k => { state.story[k] = true; }); pendingStory.length = 0; if ($('storyDialog').open) $('storyDialog').close();
+        ok(!document.hidden && !anyDialogOpen(), '見ている: ' + document.hidden + ' ' + [...document.querySelectorAll('dialog[open]')].map(d => d.id));
+        await until(() => battle.over, 8000);
+        eq(battle.over, 'win', 'オートで勝つ');
+        const s = state.stats.stages;
+        await sleep(AUTO_MS * 4);
+        eq(state.stats.stages, s, '勝ったら止まる');
+        document.querySelector('[data-act=nextfloor]').click();
+        const t = battle.turn;
+        Object.defineProperty(document, 'hidden', { value: true, configurable: true });
+        await sleep(AUTO_MS * 4);
+        eq(battle.turn, t, '裏に回ると止まる');
+        delete document.hidden;
         document.querySelector('[data-act=auto]').click(); ok(!state.auto, 'オートを切る');
+    `);
+});
+
+test('撃破と戦力: 倒すと演出が出て、戦力が変わると知らせる', async () => {
+    await open();
+    await run(`
+        ${STRONG}
+        startFrom({ kind: 'gate', g: 0, f: 1 }); renderAll();
+        ok(document.querySelector('.ehp'), '敵の体力');
+        battle.enemy.hp = 1; act('attack'); renderAll();
+        ok(battle.lastKill, '倒した記録');
+        ok(document.querySelector('.kill .kill-word'), '撃破の演出');
+        retreat(); closeBattle(); renderAll();
+        const p = power();
+        state.board['3,2'] = true; renderAll();
+        ok(power() > p, '強くなる');
+        ok($('powerToast').classList.contains('show'), '戦力の知らせ');
+        ok($('powerToast').textContent.includes(fmt(power())), '新しい戦力');
+        const pp = powerParts(); ok(pp.board > 0 && pp.total === power(), '内訳');
     `);
 });
 
@@ -276,22 +315,34 @@ test('編成: メインとサブを選ぶと強さが変わり、枠はランク
     `);
 });
 
-test('ランク・能力・修練: 経験で上がり、能力を覚え、点を振れる', async () => {
+test('ランク・能力の盤: 経験で点が増え、となりのマスから好きな順に取れる', async () => {
     await open();
     await run(`
         const ups = gainExp(1e6);
         ok(state.rank > 10, 'ランク: ' + state.rank);
-        unlockAbilities(); ok(state.abil.focus, '能力を覚える');
-        selectTab('grid');
+        eq(bpFree(), state.rank - 1, '点');
+        ok(!nodeCanTake('1,3'), '離れたマスは取れない');
+        selectTab('board');
+        ok(document.querySelector('.node[data-id="3,3"].own'), '真ん中は持っている');
+        document.querySelector('[data-act=node][data-id="2,3"]').click();
+        ok(document.querySelector('[data-act=take][data-id="2,3"]'), '選ぶと取るボタン');
+        document.querySelector('[data-act=take][data-id="2,3"]').click();
+        ok(state.board['2,3'] && state.abil.focus, '能力を覚える');
         ok(state.equip.includes('focus'), '空きがあれば自動で付ける');
+        ok(nodeCanTake('1,3'), 'となりが開く');
+        const free = bpFree();
+        ok(takeNode('3,2'), '別の向きにも取れる'); eq(bpFree(), free - 1, '点が減る');
+        const a0 = calcStats().atk;
         document.querySelector('[data-act=equip][data-id=focus]').click(); ok(!state.equip.includes('focus'), '外す');
         document.querySelector('[data-act=equip][data-id=focus]').click(); ok(state.equip.includes('focus'), '付ける');
         give('awk', 99); state.yen = 1e9; renderAll();
         document.querySelector('[data-act=abilup][data-id=focus]').click(); eq(state.abil.focus, 2, '能力のレベル');
-        const free = mpFree();
-        document.querySelector('[data-act=mastery][data-id=atk]').click(); eq(mpFree(), free - 1, '修練の点');
-        const a0 = calcStats().atk; resetMastery(); ok(calcStats().atk < a0, '振り直し'); eq(mpFree(), free, '点が戻る');
-        give('deep', DEEP_PER_POINT); ok(convertDeep(), '結晶を点に'); eq(mpFree(), free + 1, '点が増える');
+        window.confirm = () => true;
+        document.querySelector('[data-act=breset]').click();
+        ok(calcStats().atk < a0, '振り直し'); eq(bpFree(), state.rank - 1, '点が戻る');
+        ok(!state.equip.includes('focus'), '盤から外れた能力は外れる');
+        give('deep', DEEP_PER_POINT); renderAll();
+        document.querySelector('[data-act=deepconv]').click(); eq(bpFree(), state.rank, '結晶を点に');
     `);
 });
 
@@ -468,9 +519,9 @@ test('ダイアログ: 開いた直後の背景のタップでは閉じない', 
 
 test('保存: 開き直しても続きから、主が壊れたら予備から戻る', async () => {
     await open();
-    await run(`give('g0c', 7); state.yen = 123; const w = newWeapon(state, 'pipe'); w.lv = 9; state.mastery.atk = 3; spawnRaid('fire'); saveGame(); await sleep(200);`);
+    await run(`give('g0c', 7); state.yen = 123; const w = newWeapon(state, 'pipe'); w.lv = 9; state.rank = 5; takeNode('3,2'); state.hero = 'h4'; spawnRaid('fire'); saveGame(); await sleep(200);`);
     await open({ fresh: false });
-    await run(`eq(have('g0c'), 7, '素材'); eq(state.yen, 123, '円'); ok(state.weapons.some(w => w.lv === 9), '武器'); eq(state.mastery.atk, 3, '修練'); eq(state.raids.length, 1, 'レイド');`);
+    await run(`eq(have('g0c'), 7, '素材'); eq(state.yen, 123, '円'); ok(state.weapons.some(w => w.lv === 9), '武器'); ok(state.board['3,2'], '盤'); eq(state.hero, 'h4', '主人公'); eq(state.raids.length, 1, 'レイド');`);
     await run(`localStorage.setItem('mofumofarm_save', '{壊れた'); resetting = true;`);
     await open({ fresh: false });
     await run(`
@@ -509,7 +560,7 @@ test('明るさ: 選ぶと当たり、開き直しても同じ', async () => {
 });
 
 const FILL = `
-    state.rank = 48; state.exp = 100; state.yen = 123456789; unlockAbilities(); state.equip = ['slash', 'focus', 'weak'];
+    state.rank = 48; state.exp = 100; state.yen = 123456789; ['2,3', '1,3', '3,2', '3,4', '4,3', '2,2'].forEach(takeNode); state.equip = ['slash', 'focus'];
     for (let g = 0; g < 4; g++) state.cleared[g] = FLOORS; state.cleared[4] = 2;
     ['g0c','g0u','g0r','g1c','g2b','ms1','ms2','ms3','whet','awk','frag_fire','core_water'].forEach((id, i) => give(id, 3 + i * 37));
     ['pipe','g0_d','g1_d','g2_b','g3_c','r_fire','f_light'].forEach(id => { if (WEAPON_BY_ID[id]) newWeapon(state, id); });
@@ -578,7 +629,8 @@ if (process.env.SHOTS) {
                 await open({ width: w, height: h });
                 await run(FILL + `state.settings.theme = '${theme}'; applyTheme(); openGate = 3; renderAll();`);
                 for (const t of TABS) {
-                    if (tag !== 'phone' && !['explore', 'grid'].includes(t)) continue;
+                    if (tag !== 'phone' && !['explore', 'grid', 'board'].includes(t)) continue;
+                    if (t === 'board') await run(`boardSel = '1,3';`);
                     await run(`selectTab('${t}'); if ('${t}' === 'explore') { openGate = 3; renderAll(); }`); await sleep(150); await shot(`${tag}-${theme}-${t}`);
                 }
                 await run(`startFrom({ kind: 'gate', g: 3, f: 5 }); for (let i = 0; i < 3; i++) act('attack'); battle.charge = 100; renderAll();`); await sleep(120); await shot(`${tag}-${theme}-battle`);
@@ -588,7 +640,9 @@ if (process.env.SHOTS) {
                 await run(`openWeapon(state.weapons[1].uid);`); await sleep(150); await shot(`${tag}-${theme}-weapon`);
                 await run(`$('weaponDialog').close(); showStory(['start']); storyNext();`); await sleep(400); await shot(`${tag}-${theme}-story`);
                 await run(`$('storyDialog').close(); renderSettings(); openDialog($('settingsDialog'));`); await sleep(150); await shot(`${tag}-${theme}-settings`);
-                await run(`$('settingsDialog').close();`);
+                await run(`$('settingsDialog').close(); startFrom({ kind: 'gate', g: 1, f: 2 }); battle.enemy.hp = 1; act('attack'); renderAll();`); await sleep(350); await shot(`${tag}-${theme}-kill`);
+                await run(`state.hero = ''; openHeroPicker();`); await sleep(300); await shot(`${tag}-${theme}-hero`);
+                await run(`$('heroDialog').close(); state.hero = 'h1';`);
             }
         }
     });

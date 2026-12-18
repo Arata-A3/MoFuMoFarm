@@ -1,10 +1,9 @@
 // ゲームの中身: 状態・戦い・落とし物・レイド・武器の強化・保存
 'use strict';
 
-const APP_VERSION = '2.1';
+const APP_VERSION = '2.2';
 const SAVE_VERSION = 2;
 const AUTO_MS = 600;           // オートで 1 回動くまでの間
-const AUTO_CATCHUP_SEC = 3600; // 裏に回っていた間に進める上限
 const LOG_MAX = 40;
 
 let state = null;
@@ -29,11 +28,11 @@ function makeDefault() {
         dex: {},
         grids: Array.from({ length: GRID_SETS }, () => ({ main: null, subs: [] })), grid: 0,
         abil: { slash: 1 }, equip: ['slash'],
-        mastery: {}, mpBonus: 0,
+        board: {}, mpBonus: 0,
         cleared: GATES.map(() => 0), deepMax: 0,
         sel: { kind: 'gate', g: 0, f: 1 },
         raids: [], raidSeq: 0,
-        auto: false, repeat: false,
+        auto: false, hero: '',
         story: {},
         goals: {},
         stats: { kills: 0, stages: 0, raids: 0, rare: 0, playSec: 0, started: Date.now() },
@@ -173,8 +172,12 @@ function toggleSub(uid) {
     return true;
 }
 const playerEl = () => { const m = winst(grid().main); return m ? WEAPON_BY_ID[m.id].el : null; };
-const mLv = (id) => state.mastery[id] || 0;
-const mVal = (id) => mLv(id) * MASTERY_BY_ID[id].per;
+// 盤で取った数値の合計
+function boardVals(board = state.board) {
+    const v = { atk: 0, hp: 0, crit: 0, da: 0, ta: 0, ougi: 0, charge: 0, def: 0, potion: 0, slot: 0 };
+    Object.keys(board).forEach((k) => { const n = BOARD_BY_KEY[k]; if (n && n.stat) v[n.stat] += n.val; });
+    return v;
+}
 
 // 主人公の強さ
 function calcStats() {
@@ -188,21 +191,35 @@ function calcStats() {
         if (WEAPON_BY_ID[inst.id].el === el) wSkills(inst).forEach((s) => { sk[s.kind] += s.val / 100; });
     });
     const main = winst(grid().main);
-    const atk = Math.round((baseAtk(state.rank) + atkSum) * (1 + sk.atk + mVal('atk')));
-    const hp = Math.round((baseHp(state.rank) + hpSum) * (1 + sk.hp + mVal('hp')));
+    const bv = boardVals();
+    const atk = Math.round((baseAtk(state.rank) + atkSum) * (1 + sk.atk + bv.atk));
+    const hp = Math.round((baseHp(state.rank) + hpSum) * (1 + sk.hp + bv.hp));
     return {
-        el, atk, hp, sk,
-        da: Math.min(0.75, BASE_DA + sk.da + mVal('da')),
-        ta: Math.min(0.5, BASE_TA + sk.ta + mVal('ta')),
-        crit: Math.min(0.8, BASE_CRIT + sk.crit + mVal('crit')),
-        ougi: sk.ougi + mVal('ougi'),
-        def: mVal('def'),
-        charge: mVal('charge'),
-        potions: POTIONS + mLv('potion'),
+        el, atk, hp, sk, bv, atkSum, hpSum,
+        da: Math.min(0.75, BASE_DA + sk.da + bv.da),
+        ta: Math.min(0.5, BASE_TA + sk.ta + bv.ta),
+        crit: Math.min(0.8, BASE_CRIT + sk.crit + bv.crit),
+        ougi: sk.ougi + bv.ougi,
+        def: bv.def,
+        charge: bv.charge,
+        potions: POTIONS + bv.potion,
         ougiName: main ? W_TYPES[WEAPON_BY_ID[main.id].type].ougi : '奥義',
     };
 }
 const power = (st = calcStats()) => Math.round(st.atk * (1 + st.da + 2 * st.ta) * (1 + st.crit * 0.5) + st.hp / 4);
+// 戦力の内訳。ランク・武器・武器のスキル・盤のそれぞれを外したときとの差
+function powerParts() {
+    const st = calcStats();
+    const total = power(st);
+    const without = (patch) => power({ ...st, ...patch });
+    const atkMul = 1 + st.sk.atk + st.bv.atk, hpMul = 1 + st.sk.hp + st.bv.hp;
+    const rankP = total - without({ atk: Math.round(st.atkSum * atkMul), hp: Math.round(st.hpSum * hpMul) });
+    const weaponP = total - without({ atk: Math.round(baseAtk(state.rank) * atkMul), hp: Math.round(baseHp(state.rank) * hpMul) });
+    const base = { atk: baseAtk(state.rank) + st.atkSum, hp: baseHp(state.rank) + st.hpSum };
+    const skillP = total - without({ atk: Math.round(base.atk * (1 + st.bv.atk)), hp: Math.round(base.hp * (1 + st.bv.hp)), da: st.da - st.sk.da, ta: st.ta - st.sk.ta, crit: st.crit - st.sk.crit });
+    const boardP = total - without({ atk: Math.round(base.atk * (1 + st.sk.atk)), hp: Math.round(base.hp * (1 + st.sk.hp)), da: st.da - st.bv.da, ta: st.ta - st.bv.ta, crit: st.crit - st.bv.crit });
+    return { total, rank: rankP, weapon: weaponP, skill: skillP, board: boardP };
+}
 
 // ---------- ランク・能力・修練 ----------
 function gainExp(n) {
@@ -214,39 +231,46 @@ function gainExp(n) {
         ups.push(state.rank);
     }
     if (state.rank >= RANK_MAX) state.exp = 0;
-    if (ups.length) unlockAbilities();
     return ups;
 }
-function unlockAbilities() {
-    ABILITIES.forEach((a) => {
-        if (state.rank >= a.rank && !state.abil[a.id]) {
-            state.abil[a.id] = 1;
-            if (state.equip.length < abilSlots(state.rank)) state.equip.push(a.id);
-        }
-    });
-}
+// 能力を持っているか。斬撃は最初から、ほかは盤で取ったもの
+const ABIL_NODE = Object.fromEntries(BOARD.filter((n) => n.abil).map((n) => [n.abil, n.key]));
+const abilOwned = (id, board = state.board) => id === 'slash' || !!board[ABIL_NODE[id]];
+const abilSlots = (board = state.board) => ABIL_SLOTS + boardVals(board).slot;
 function toggleEquip(id) {
-    if (!state.abil[id]) return false;
+    if (!abilOwned(id)) return false;
     if (state.equip.includes(id)) { state.equip = state.equip.filter((x) => x !== id); return true; }
-    if (state.equip.length >= abilSlots(state.rank)) return false;
+    if (state.equip.length >= abilSlots()) return false;
     state.equip.push(id);
     return true;
 }
 function abilLvUp(id) {
     const lv = state.abil[id];
-    if (!lv || lv >= ABIL_MAX) return false;
+    if (!lv || !abilOwned(id) || lv >= ABIL_MAX) return false;
     const c = abilLvCost(lv);
     if (!canPay({ awk: c.awk }, c.yen)) return false;
     pay({ awk: c.awk }, c.yen);
     state.abil[id] = lv + 1;
     return true;
 }
-const mpSpent = () => MASTERY.reduce((s, m) => { let t = 0; for (let l = 0; l < mLv(m.id); l++) t += masteryCost(l); return s + t; }, 0);
-const mpFree = () => state.rank - 1 + state.mpBonus - mpSpent();
-function masteryUp(id) {
-    const m = MASTERY_BY_ID[id];
-    if (!m || mLv(id) >= m.max || mpFree() < masteryCost(mLv(id))) return false;
-    state.mastery[id] = mLv(id) + 1;
+// 盤の点: ランクが 1 上がるごとに 1 点、深層の欠片からも作れる
+const bpSpent = () => Object.keys(state.board).reduce((s, k) => s + (BOARD_BY_KEY[k] ? BOARD_BY_KEY[k].cost : 0), 0);
+const bpFree = () => state.rank - 1 + state.mpBonus - bpSpent();
+const nodeOwned = (key) => key === BOARD_CENTER || !!state.board[key];
+// となりに持っているマスがあれば取れる
+const nodeReachable = (n) => [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => nodeOwned((n.x + dx) + ',' + (n.y + dy)));
+function nodeCanTake(key) {
+    const n = BOARD_BY_KEY[key];
+    return !!n && !nodeOwned(key) && nodeReachable(n) && bpFree() >= n.cost;
+}
+function takeNode(key) {
+    if (!nodeCanTake(key)) return false;
+    const n = BOARD_BY_KEY[key];
+    state.board[key] = true;
+    if (n.abil) {
+        if (!state.abil[n.abil]) state.abil[n.abil] = 1;
+        if (state.equip.length < abilSlots()) state.equip.push(n.abil);
+    }
     return true;
 }
 function convertDeep() {
@@ -255,10 +279,14 @@ function convertDeep() {
     state.mpBonus++;
     return true;
 }
-function resetMastery() { state.mastery = {}; }
+function resetBoard() {
+    state.board = {};
+    state.equip = state.equip.filter((id) => abilOwned(id)).slice(0, abilSlots());
+    if (!state.equip.length) state.equip = ['slash'];
+}
 
 // ---------- クエスト ----------
-const gateOpen = (g) => g === 0 || state.cleared[g - 1] >= FLOORS;
+const gateOpen = () => true;
 const floorOpen = (g, f) => gateOpen(g) && f <= state.cleared[g] + 1;
 const deepOpen = () => state.cleared[GATES.length - 1] >= FLOORS;
 const gatesCleared = () => state.cleared.filter((c) => c >= FLOORS).length;
@@ -329,6 +357,7 @@ function startQuest(q, keepSession = false) {
     return true;
 }
 function logB(text, cls = '') {
+    battle.logSeq = (battle.logSeq || 0) + 1;
     battle.log.push({ text, cls });
     if (battle.log.length > LOG_MAX) battle.log.shift();
 }
@@ -416,6 +445,7 @@ function onKill() {
     const b = battle, e = b.enemy, info = b.info;
     state.stats.kills++;
     logB(`${e.name}を倒した`, 'win');
+    const gotBefore = { ...b.got };
     if (!info.raid) {
         const g = info.gate.index;
         if (chance(DROP.common)) addGot(matId(g, 0), rndInt(1, 2));
@@ -423,6 +453,8 @@ function onKill() {
         if (chance(DROP.stone)) addGot(stoneFor(info.d), 1);
         if (e.boss && info.d >= 10 && chance(0.3)) addGot(stoneFor(info.d - 10), rndInt(1, 3));
     }
+    const drops = Object.keys(b.got).filter((id) => b.got[id] > (gotBefore[id] || 0)).map((id) => ({ id, n: b.got[id] - (gotBefore[id] || 0) }));
+    b.lastKill = { id: (b.killSeq = (b.killSeq || 0) + 1), turn: b.turn, act: b.actSeq, name: e.name, shape: e.shape, el: e.el, boss: e.boss, drops, ougi: !!(b.lastHit && b.lastHit.kind === 'ougi') };
     if (b.wave + 1 < b.waves) {
         b.wave++;
         b.enemy = makeEnemy(info, b.wave);
@@ -495,7 +527,7 @@ function lose() {
 
 // レイド
 function maybeSpawnRaid() {
-    if (state.cleared[0] < FLOORS || state.raids.length >= RAID_MAX || !chance(RAID_CHANCE)) return null;
+    if (gatesCleared() < 1 || state.raids.length >= RAID_MAX || !chance(RAID_CHANCE)) return null;
     return spawnRaid();
 }
 function spawnRaid(el = pick(ELEMENTS).id) {
@@ -519,6 +551,7 @@ function act(kind, id) {
     const b = battle;
     if (!b || b.over) return false;
     b.lastHit = null; b.lastHurt = null;
+    b.actSeq = (b.actSeq || 0) + 1;
     if (kind === 'attack') {
         doAttack();
         if (b.enemy.hp <= 0) onKill();
@@ -539,7 +572,7 @@ function act(kind, id) {
 }
 function abilReady(id) {
     const b = battle;
-    return !!(b && !b.over && state.abil[id] && state.equip.includes(id) && !(b.cd[id] > 0));
+    return !!(b && !b.over && state.abil[id] && abilOwned(id) && state.equip.includes(id) && !(b.cd[id] > 0));
 }
 function useAbility(id) {
     const b = battle, a = ABIL_BY_ID[id];
@@ -591,13 +624,9 @@ function autoChoice() {
     }
     return ['attack'];
 }
-// オートで 1 回動く。終わった戦いは、続けて回す設定ならもう一度始める
+// オートで 1 回動く
 function autoStep() {
-    if (!battle) return false;
-    if (battle.over) {
-        if (battle.over === 'win' && state.repeat && battle.q.kind !== 'raid' && questOpen(battle.q)) return startQuest(battle.q, true);
-        return false;
-    }
+    if (!battle || battle.over) return false;
     const [k, id] = autoChoice();
     return act(k, id);
 }
@@ -684,10 +713,14 @@ function mergeState(p) {
     s.grid = Math.min(GRID_SETS - 1, Math.floor(num(p.grid)));
     s.abil = {};
     Object.entries(obj(p.abil)).forEach(([id, lv]) => { if (ABIL_BY_ID[id] && num(lv) >= 1) s.abil[id] = Math.min(ABIL_MAX, Math.floor(lv)); });
-    ABILITIES.forEach((a) => { if (s.rank >= a.rank && !s.abil[a.id]) s.abil[a.id] = 1; });
-    s.equip = Array.isArray(p.equip) ? [...new Set(p.equip.filter((id) => s.abil[id]))].slice(0, abilSlots(s.rank)) : ['slash'];
-    Object.entries(obj(p.mastery)).forEach(([id, lv]) => { if (MASTERY_BY_ID[id] && num(lv) > 0) s.mastery[id] = Math.min(MASTERY_BY_ID[id].max, Math.floor(lv)); });
+    if (!s.abil.slash) s.abil.slash = 1;
+    // 盤。前の修練は盤に変わったので、点は戻る
+    Object.keys(obj(p.board)).forEach((k) => { if (BOARD_BY_KEY[k] && k !== BOARD_CENTER && p.board[k]) s.board[k] = true; });
     s.mpBonus = Math.floor(num(p.mpBonus));
+    if (Object.keys(s.board).reduce((t, k) => t + BOARD_BY_KEY[k].cost, 0) > s.rank - 1 + s.mpBonus) s.board = {};
+    BOARD.forEach((n) => { if (n.abil && s.board[n.key] && !s.abil[n.abil]) s.abil[n.abil] = 1; });
+    s.equip = Array.isArray(p.equip) ? [...new Set(p.equip.filter((id) => s.abil[id] && abilOwned(id, s.board)))].slice(0, abilSlots(s.board)) : ['slash'];
+    if (!s.equip.length) s.equip = ['slash'];
     if (Array.isArray(p.cleared)) s.cleared = GATES.map((g, i) => Math.min(FLOORS, Math.floor(num(p.cleared[i]))));
     s.deepMax = Math.floor(num(p.deepMax));
     const sel = obj(p.sel);
@@ -697,7 +730,7 @@ function mergeState(p) {
         .map((r) => ({ rid: r.rid, el: r.el, d: Math.floor(num(r.d)), hp: Math.min(num(r.maxHp), num(r.hp)), maxHp: num(r.maxHp), until: num(r.until) }));
     s.raidSeq = Math.max(Math.floor(num(p.raidSeq)), ...s.raids.map((r) => r.rid), 0);
     s.auto = !!p.auto;
-    s.repeat = !!p.repeat;
+    if (typeof p.hero === 'string' && (self.PORTRAITS || []).includes(p.hero)) s.hero = p.hero;
     Object.keys(obj(p.story)).forEach((k) => { if (STORY[k]) s.story[k] = true; });
     Object.keys(obj(p.goals)).forEach((id) => { if (GOAL_BY_ID[id]) s.goals[id] = true; });
     const st = obj(p.stats);

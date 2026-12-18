@@ -137,6 +137,7 @@ const Sync = (() => {
         let p;
         try { p = JSON.parse(d.data); } catch (e) { setStatus('error'); return false; }
         state = mergeState(p);
+        if (typeof shownPower !== 'undefined') shownPower = null;
         battle = null;
         session = null;
         if (state.lastTick > Date.now()) state.lastTick = Date.now();

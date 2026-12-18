@@ -140,7 +140,10 @@ b, .money b, small { font-variant-numeric: tabular-nums; }
 .pop.hurt { position: absolute; left: auto; right: 12px; top: -6px; transform: none; font-size: 18px; color: #ff8a7a; }
 .pop.hurt.big { font-size: 24px; color: #ff5a4a; }
 @keyframes pop { 0% { opacity: 0; translate: 0 6px; } 15% { opacity: 1; translate: 0 0; } 80% { opacity: 1; } 100% { opacity: 0; translate: 0 -18px; } }
-.me { display: flex; flex-direction: column; gap: 4px; }
+.me { display: grid; grid-template-columns: auto 1fr; column-gap: 10px; row-gap: 4px; align-items: center; }
+.me > :not(.me-face) { grid-column: 2; }
+.me-face { grid-row: 1 / span 3; align-self: start; }
+.me-face .face { width: 56px; height: 56px; border-radius: 12px; display: block; }
 .me-row { position: relative; display: flex; align-items: center; gap: 8px; font-size: 12px; }
 .me-row > span:nth-child(2) { width: 2.4em; }
 .me-row b { width: 3.6em; text-align: right; }
@@ -382,11 +385,114 @@ h3.sub { font-size: 13px; color: var(--muted); margin: 14px 0 6px; font-weight: 
 .card.pick .btn { margin-top: 6px; width: 100%; }
 .pick-sum { display: flex; align-items: center; gap: 14px; }
 
+/* 体力のゲージ */
+.bar.huge { height: 18px; }
+.ehp { position: relative; display: flex; }
+.ehp > span { position: absolute; inset: 0; display: grid; place-items: center; font-size: 12px; font-weight: 800; color: #fff; text-shadow: 0 1px 2px #000, 0 0 3px #000; font-variant-numeric: tabular-nums; pointer-events: none; }
+.bar.hp.mid i { background: #e0b23a; }
+.bar.hp.low i { background: #e5483a; animation: lowhp .8s ease-in-out infinite alternate; }
+@keyframes lowhp { to { filter: brightness(1.4); } }
+.hp-row b { font-size: 14px; }
+
+/* 撃破の演出 */
+.kill { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; }
+.kill > * { grid-area: 1 / 1; }
+.kill-art { animation: shatter .6s ease-out forwards; }
+.kill-art .enemy-art { width: 140px; height: 140px; }
+.kill.boss .kill-art .enemy-art { width: 150px; height: 150px; }
+@keyframes shatter {
+    0% { filter: brightness(1) blur(0); transform: scale(1); opacity: 1; }
+    20% { filter: brightness(3) blur(0); transform: scale(1.06); opacity: 1; }
+    100% { filter: brightness(2.5) blur(6px); transform: scale(1.35); opacity: 0; }
+}
+.kill::before { content: ''; grid-area: 1 / 1; width: 60px; height: 60px; border-radius: 50%; border: 3px solid #fff; opacity: 0; animation: burst .55s ease-out .05s forwards; }
+@keyframes burst { 0% { opacity: .9; transform: scale(.4); } 100% { opacity: 0; transform: scale(3); } }
+.kill-word { font-size: 30px; font-weight: 900; letter-spacing: .15em; color: #ffe27a; text-shadow: 0 2px 0 #7a3a00, 0 0 12px rgba(255, 180, 40, .8); opacity: 0; animation: killword 1.1s ease-out .1s forwards; }
+.kill.boss .kill-word { font-size: 38px; }
+@keyframes killword { 0% { opacity: 0; transform: scale(2); } 20% { opacity: 1; transform: scale(1); } 75% { opacity: 1; } 100% { opacity: 0; transform: translateY(-10px); } }
+.kdrop { width: 34px; height: 34px; padding: 3px; border-radius: 10px; background: rgba(255, 255, 255, .92); box-shadow: 0 2px 8px rgba(0, 0, 0, .4); opacity: 0;
+    --dx: calc((var(--i) - (var(--n) - 1) / 2) * 42px); animation: kdrop 1.2s cubic-bezier(.2, .8, .3, 1) .2s forwards; }
+.kdrop svg { width: 100%; height: 100%; }
+@keyframes kdrop { 0% { opacity: 0; transform: translate(0, 0) scale(.3); } 25% { opacity: 1; transform: translate(var(--dx), -46px) scale(1.1); } 55% { opacity: 1; transform: translate(var(--dx), 36px) scale(1); } 85% { opacity: 1; transform: translate(var(--dx), 36px) scale(1); } 100% { opacity: 0; transform: translate(var(--dx), 36px) scale(.9); } }
+.enemy-art.spawn { animation: spawn .45s ease-out .35s backwards; }
+@keyframes spawn { from { opacity: 0; transform: scale(.8); } }
+.stage-area.quake { animation: quake .4s; }
+@keyframes quake { 15% { transform: translate(-6px, 2px); } 30% { transform: translate(5px, -3px); } 45% { transform: translate(-4px, 3px); } 60% { transform: translate(3px, -2px); } 80% { transform: translate(-2px, 1px); } }
+
+/* 戦力の内訳 */
+.pbar { display: flex; height: 8px; border-radius: 99px; overflow: hidden; background: var(--bar-bg); }
+.pbar i { flex-basis: 0; min-width: 0; }
+.plegend { display: flex; flex-wrap: wrap; gap: 2px 12px; font-size: 12px; color: var(--muted); }
+.plegend span { display: inline-flex; align-items: center; gap: 4px; }
+.plegend b { color: var(--text); font-variant-numeric: tabular-nums; }
+.plegend i { width: 9px; height: 9px; border-radius: 3px; }
+.pp-rank { background: #8a93a8; }
+.pp-weapon { background: #e0a23a; }
+.pp-skill { background: #3fa0c8; }
+.pp-board { background: #8f6df0; }
+.power-card .stat-main { margin-bottom: 2px; }
+
+/* 目安との比べ */
+.rec.ok { color: var(--good); }
+.rec.near { color: #b8860b; }
+.rec.hard { color: var(--bad); }
+:root[data-theme="dark"] .rec.near { color: #e8b04e; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .rec.near { color: #e8b04e; } }
+.stage-area .rec.near, .raid .rec.near { font-weight: 700; }
+.gate.tone-ok { border-left: 4px solid var(--good); }
+.gate.tone-near { border-left: 4px solid #e0a23a; }
+.gate.tone-hard { border-left: 4px solid var(--bad); }
+.gate.tone-done { border-left: 4px solid var(--line); }
+
+/* 能力の盤 */
+.board-top { display: flex; gap: 18px; }
+.board-top div { display: flex; flex-direction: column; line-height: 1.2; }
+.board-top small { color: var(--muted); font-size: 11px; }
+.board-top b { font-size: 20px; font-variant-numeric: tabular-nums; }
+.board { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; width: 100%; max-width: 420px; margin: 4px auto; }
+.node { position: relative; aspect-ratio: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0; padding: 1px; border-radius: 10px; border: 1.5px solid var(--line); background: var(--tile); color: var(--muted); line-height: 1.1; overflow: hidden; }
+.node b { font-size: 10.5px; font-weight: 700; white-space: nowrap; }
+.node small { font-size: 10px; font-variant-numeric: tabular-nums; }
+.node.ab b { font-size: 9.5px; letter-spacing: -.04em; }
+.node.ab { border-style: dashed; }
+.node .cost { position: absolute; top: 1px; right: 3px; font-style: normal; font-size: 9px; opacity: .8; }
+.node.far { opacity: .45; }
+.node.next { color: var(--text); border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); }
+.node.can { color: var(--text); border-color: var(--accent); border-style: solid; box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 25%, transparent); }
+.node.own { background: var(--accent); border-color: var(--accent); color: var(--accent-text); border-style: solid; }
+.node.own.ab { background: linear-gradient(135deg, var(--accent), #c0569a); }
+.node.sel { outline: 3px solid var(--r4); outline-offset: 1px; }
+.node-info { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 12px; background: var(--panel2); }
+
+/* 主人公を選ぶ */
+.face.portrait { object-fit: cover; background: linear-gradient(180deg, #3a4258, #232838); }
+.hero-big { display: grid; place-items: center; }
+.hero-big img { width: 150px; height: 150px; border-radius: 18px; background: linear-gradient(180deg, #3a4258, #232838); }
+.hero-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 10px; }
+.hero-pick { padding: 0; border: 2px solid var(--line); border-radius: 14px; overflow: hidden; background: linear-gradient(180deg, #3a4258, #232838); aspect-ratio: 1; }
+.hero-pick img { width: 100%; height: 100%; display: block; }
+.hero-pick.sel { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 40%, transparent); }
+.hero-row { display: flex; align-items: center; gap: 12px; }
+.hero-row .face { width: 56px; height: 56px; border-radius: 12px; }
+
+/* 戦力の変化 */
+.ptoast {
+    position: fixed; inset: auto; margin: 0; left: 50%; top: calc(58px + env(safe-area-inset-top)); transform: translate(-50%, -8px);
+    display: flex; align-items: center; gap: 6px; padding: 6px 14px; border: none; border-radius: 99px;
+    background: #262b3a; color: #f2f4fa; font-size: 14px; box-shadow: 0 6px 24px rgba(0, 0, 0, .3); opacity: 0; pointer-events: none; transition: opacity .2s, transform .2s; z-index: 51; font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.ptoast.show { opacity: 1; transform: translate(-50%, 0); }
+.ptoast .ic { width: 16px; height: 16px; }
+.ptoast b { font-size: 16px; }
+.ptoast.up b { color: #7fe0a0; }
+.ptoast.down b { color: #ff9a8a; }
+.ptoast > span:first-child { color: #a9b0c4; font-size: 12px; }
+
 /* 画面の大きさ */
 @media (min-width: 769px) {
     body { font-size: 15.5px; }
     .enemy-pic { height: 190px; }
-    .enemy-pic .enemy-art, .enemy.boss .enemy-pic .enemy-art { width: 180px; height: 180px; }
+    .enemy-pic .enemy-art, .enemy.boss .enemy-pic .enemy-art, .kill-art .enemy-art, .kill.boss .kill-art .enemy-art { width: 180px; height: 180px; }
 }
 @media (max-width: 480px) {
     .top h1 { display: none; }
@@ -405,7 +511,8 @@ h3.sub { font-size: 13px; color: var(--muted); margin: 14px 0 6px; font-weight: 
 @media (max-height: 520px) and (orientation: landscape) {
     .top { padding: 4px 12px; }
     .enemy-pic { height: 100px; }
-    .enemy-pic .enemy-art, .enemy.boss .enemy-pic .enemy-art { width: 96px; height: 96px; }
+    .enemy-pic .enemy-art, .enemy.boss .enemy-pic .enemy-art, .kill-art .enemy-art, .kill.boss .kill-art .enemy-art { width: 96px; height: 96px; }
+    .me-face .face { width: 44px; height: 44px; }
     .tabs button { flex-direction: row; justify-content: center; gap: 6px; padding: 5px 0; }
     .tabs .badge, .tabs .dot { position: static; }
     .bt { display: grid; grid-template-columns: 1.15fr 1fr; grid-auto-rows: min-content; align-content: start; column-gap: 10px; }
@@ -414,6 +521,9 @@ h3.sub { font-size: 13px; color: var(--muted); margin: 14px 0 6px; font-weight: 
     .bt > :not(.bt-head):not(.stage-area) { grid-column: 2; }
 }
 @media (prefers-reduced-motion: reduce) {
-    .bar i, .toast { transition: none; }
-    .enemy-pic.hit .enemy-art, .pop, .bar.charge.full i, .btn.attack.ougi, .story-body p { animation: none; }
+    .bar i, .toast, .ptoast { transition: none; }
+    .enemy-pic.hit .enemy-art, .pop, .bar.charge.full i, .btn.attack.ougi, .story-body p, .bar.hp.low i, .enemy-art.spawn, .stage-area.quake { animation: none; }
+    .kill-art, .kill::before, .kdrop { display: none; }
+    .kill-word { animation: killfade 1s forwards; }
+    @keyframes killfade { 0%, 70% { opacity: 1; } 100% { opacity: 0; } }
 }

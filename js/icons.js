@@ -4,6 +4,7 @@
 const ICON_PATHS = {
     sword: '<path d="M14.5 17.5L3 6V3h3l11.5 11.5"/><path d="M13 19l6-6M16 16l4 4M19 21l2-2"/>',
     raid: '<path d="M12 3c-5 0-8 3.5-8 8 0 2.6 1.2 4.4 3 5.5V20h10v-3.5c1.8-1.1 3-2.9 3-5.5 0-4.5-3-8-8-8z"/><circle cx="9" cy="11" r="1.6"/><circle cx="15" cy="11" r="1.6"/><path d="M10 20v-2M14 20v-2"/>',
+    board: '<circle cx="12" cy="12" r="2.5"/><circle cx="5" cy="5" r="2"/><circle cx="19" cy="5" r="2"/><circle cx="5" cy="19" r="2"/><circle cx="19" cy="19" r="2"/><path d="M10.2 10.2L6.4 6.4M13.8 10.2l3.8-3.8M10.2 13.8l-3.8 3.8M13.8 13.8l3.8 3.8"/>',
     grid: '<rect x="3" y="3" width="8" height="8" rx="1.5"/><rect x="13" y="3" width="8" height="8" rx="1.5"/><rect x="3" y="13" width="8" height="8" rx="1.5"/><rect x="13" y="13" width="8" height="8" rx="1.5"/>',
     hammer: '<path d="M14 4l6 6-3 3-6-6z"/><path d="M11 7l-8 8 3 3 8-8"/>',
     bag: '<path d="M6 8h12l1 12H5z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/>',
@@ -139,9 +140,13 @@ function enemyArt(shape, el, cls = '', boss = false) {
 }
 
 // ---------- 人の絵（64×64） ----------
+// AI で描いた人物の絵。主人公は選んだ絵を出す
+const portraitId = (who) => (who === 'me' ? (state && state.hero) || '' : who);
 function personArt(who, cls = '') {
     const p = PEOPLE[who];
     if (!p) return '';
+    const pid = portraitId(who);
+    if (pid && (self.PORTRAITS || []).includes(pid)) return `<img class="face portrait ${cls}" src="img/people/${pid}.webp?v=${APP_VERSION}" alt="">`;
     if (p.unknown) {
         return `<svg class="face ${cls}" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="12" fill="#1b1d2a"/><circle cx="32" cy="32" r="16" fill="none" stroke="#8a7cff" stroke-width="2" opacity=".8"/><circle cx="32" cy="32" r="6" fill="#8a7cff"/><circle cx="32" cy="32" r="24" fill="none" stroke="#8a7cff" stroke-width="1" opacity=".4"/></svg>`;
     }
