@@ -10,6 +10,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 RAW = os.path.join(ROOT, 'tools', 'art', 'raw')
 OUT = os.path.join(ROOT, 'img', 'people')
 SIZE = 192
+TOP_PAD = 0.12  # 頭の上の余白（絵の高さに対する割合）
 
 # シートごとの並び（左から右、上から下）。soft はにじむ光の絵で、背景を色で割って透かす
 SHEETS = [
@@ -81,13 +82,13 @@ def soft_cut(cell):
 
 
 def square(img):
-    """絵のある範囲を切り出し、横は真ん中、縦は下にそろえて正方形にする"""
+    """絵のある範囲を切り出し、横は真ん中、縦は下にそろえて正方形にする。頭の上には余白を空ける"""
     box = img.getchannel('A').point(lambda v: 255 if v > 24 else 0).getbbox()
     if not box:
         return img
     img = img.crop(box)
     w, h = img.size
-    s = max(w, h)
+    s = max(w, round(h * (1 + TOP_PAD)))
     sq = Image.new('RGBA', (s, s), (0, 0, 0, 0))
     sq.paste(img, ((s - w) // 2, s - h))
     return sq
