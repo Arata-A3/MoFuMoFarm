@@ -151,12 +151,6 @@ function personArt(who, cls = '') {
     if (p.unknown) {
         return `<svg class="face ${cls}" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="12" fill="#1b1d2a"/><circle cx="32" cy="32" r="16" fill="none" stroke="#8a7cff" stroke-width="2" opacity=".8"/><circle cx="32" cy="32" r="6" fill="#8a7cff"/><circle cx="32" cy="32" r="24" fill="none" stroke="#8a7cff" stroke-width="1" opacity=".4"/></svg>`;
     }
-    const skin = '#f1d3b8';
-    const hairs = {
-        me: `<path d="M18 30c-2-14 8-20 14-20s16 4 14 20c-2-6-6-10-14-10s-12 4-14 10z" fill="${p.hair}"/>`,
-        hayase: `<path d="M16 34c-2-16 6-24 16-24s18 8 16 24l-2 14c-1-10-2-18-4-22-6 2-14 2-20 0-2 4-3 12-4 22z" fill="${p.hair}"/>`,
-        kuga: `<path d="M18 28c0-12 6-18 14-18s14 6 14 18c-2-4-4-6-6-6l-2-4-4 4-4-4-4 4c-4 0-6 2-8 6z" fill="${p.hair}"/><path d="M24 42c4 3 12 3 16 0" stroke="#7a5a40" stroke-width="2" fill="none"/>`,
-        miyauchi: `<path d="M18 28c0-10 6-16 14-16s14 6 14 16c-4-6-8-8-14-8s-10 2-14 8z" fill="${p.hair}"/><circle cx="26" cy="32" r="4.5" fill="none" stroke="#333" stroke-width="1.5"/><circle cx="38" cy="32" r="4.5" fill="none" stroke="#333" stroke-width="1.5"/><path d="M30.5 32h3" stroke="#333" stroke-width="1.5"/>`,
-    };
-    return `<svg class="face ${cls}" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="12" fill="${shade(p.coat, 0.75)}"/><path d="M8 64c2-12 10-16 24-16s22 4 24 16z" fill="${p.coat}"/><path d="M28 48l4 6 4-6" fill="#fff"/><circle cx="32" cy="30" r="13" fill="${skin}"/><circle cx="27" cy="32" r="1.6" fill="#222"/><circle cx="37" cy="32" r="1.6" fill="#222"/><path d="M29 38q3 2 6 0" stroke="#a0654a" stroke-width="1.4" fill="none" stroke-linecap="round"/>${hairs[who] || ''}</svg>`;
+    // 絵がまだ無い人（写真を選ぶ前の主人公）は影だけを出す
+    return `<svg class="face ${cls}" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="12" fill="#2a2d3a"/><circle cx="32" cy="27" r="12" fill="#4a4f63"/><path d="M10 64c2-14 10-21 22-21s20 7 22 21z" fill="#4a4f63"/></svg>`;
 }
