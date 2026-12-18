@@ -84,8 +84,8 @@
     if (!raw) return false;
     try {
       const o = JSON.parse(raw);
-      // 足りない項目は読み込むときに初期値で補うので、スキルの記録があれば読めるものとする
-      return !!(o && typeof o === 'object' && !Array.isArray(o) && o.skills && typeof o.skills === 'object');
+      // 足りない項目は読み込むときに初期値で補うので、今の作りの記録か、前の作りの記録なら読めるものとする
+      return !!(o && typeof o === 'object' && !Array.isArray(o) && (typeof o.saveVersion === 'number' || (o.skills && typeof o.skills === 'object')));
     } catch (e) {
       return false;
     }
