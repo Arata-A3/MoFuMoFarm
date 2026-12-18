@@ -807,7 +807,8 @@ if (process.env.SHOTS) {
                 await run(`$('heroDialog').close(); state.hero = 'h1'; state.name = 'テスト';`);
                 await run(`closeBattle(); full = false; state.hrank = 2; state.offers = []; makeOffer(); openApp('account');`); await sleep(150); await shot(`${tag}-${theme}-office`);
                 await run(`openApp('msg'); msgThread = 'offer'; renderView();`); await sleep(150); await shot(`${tag}-${theme}-offer`);
-                await run(`GOALS.filter(g => g.who === 'hayase').slice(0, 2).forEach((g, i) => { state.goals[g.id] = 1000 + i; }); msgThread = 'hayase'; renderView();`); await sleep(150); await shot(`${tag}-${theme}-thread`);
+                await run(`GOALS.filter(g => g.who === 'hayase').slice(0, 2).forEach((g, i) => { state.goals[g.id] = 1000 + i; }); msgThread = 'hayase'; renderView(); scrollChatEnd();`); await sleep(150); await shot(`${tag}-${theme}-thread`);
+                await run(`msgThread = 'kuga'; renderView();`); await sleep(150); await shot(`${tag}-${theme}-thread2`);
                 await run(`startFrom({ kind: 'exam', r: 3 }); for (let i = 0; i < 2; i++) act('attack'); renderAll();`); await sleep(150); await shot(`${tag}-${theme}-exam`);
                 await run(`battle.enemy.hp = 1; act('attack'); renderAll();`); await sleep(350); await shot(`${tag}-${theme}-pass`);
             }
