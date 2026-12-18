@@ -6,9 +6,9 @@
 <title>モフモファーム</title>
 <meta name="description" content="突然現れたダンジョンに巻き込まれ、武器を拾って鍛え、レイドに挑んで最強を目指すゲーム。">
 <meta name="theme-color" content="#1b2030">
-<link rel="icon" href="icon.svg?v=3.18" type="image/svg+xml">
-<link rel="apple-touch-icon" href="apple-touch-icon.png?v=3.18">
-<link rel="manifest" href="manifest.webmanifest?v=3.18">
+<link rel="icon" href="icon.svg?v=3.19" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon.png?v=3.19">
+<link rel="manifest" href="manifest.webmanifest?v=3.19">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="MoFuMoFarm">
 <meta property="og:title" content="モフモファーム">
@@ -23,13 +23,13 @@
 // 選んだ明るさを描画の前に当てる（読み込み中のちらつきを防ぐ）
 try { const t = localStorage.getItem('mofumofarm_theme'); if (t === 'light' || t === 'dark') document.documentElement.setAttribute('data-theme', t); } catch (e) { }
 </script>
-<link rel="stylesheet" href="css/style.css?v=3.18">
+<link rel="stylesheet" href="css/style.css?v=3.19">
 </head>
 <body>
 <div id="app">
     <header class="sbar">
         <span id="clock" class="clock"></span>
-        <span id="appVersion" class="ver">v3.18</span>
+        <span id="appVersion" class="ver">v3.19</span>
         <div id="topStatus" class="status"></div>
     </header>
     <section id="work" class="work" aria-label="戦い"></section>
@@ -51,14 +51,14 @@ try { const t = localStorage.getItem('mofumofarm_theme'); if (t === 'light' || t
 <div id="toast" class="toast" popover="manual" role="status" aria-live="polite"></div>
 <div id="powerToast" class="ptoast" popover="manual" role="status" aria-live="polite"></div>
 <input id="fileInput" type="file" accept=".txt,text/plain" hidden>
-<script src="js/version-history.js?v=3.18"></script>
-<script src="js/save-store.js?v=3.18"></script>
-<script src="js/data.js?v=3.18"></script>
-<script src="js/portraits.js?v=3.18"></script>
-<script src="js/icons.js?v=3.18"></script>
-<script src="js/game.js?v=3.18"></script>
-<script src="lib/qrcode.js?v=3.18"></script>
-<script src="js/sync.js?v=3.18"></script>
-<script src="js/ui.js?v=3.18"></script>
+<script src="js/version-history.js?v=3.19"></script>
+<script src="js/save-store.js?v=3.19"></script>
+<script src="js/data.js?v=3.19"></script>
+<script src="js/portraits.js?v=3.19"></script>
+<script src="js/icons.js?v=3.19"></script>
+<script src="js/game.js?v=3.19"></script>
+<script src="lib/qrcode.js?v=3.19"></script>
+<script src="js/sync.js?v=3.19"></script>
+<script src="js/ui.js?v=3.19"></script>
 </body>
 </html>
