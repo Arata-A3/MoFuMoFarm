@@ -591,7 +591,7 @@ function threads() {
         const log = state.chat[who].log, last = log[log.length - 1];
         return { id: who, face: personArt(who), name: PEOPLE[who].name, role: PEOPLE[who].role, n: chatBadge(who), last: last ? entryText(last) : '', t: last ? last.t : 0 };
     }).sort((a, b) => b.t - a.t);
-    if (state.offers.length || hunterRank() >= 1) list.unshift({ id: 'offer', face: `<span class="app-ic sm offer-ic" style="--app:#e0802a">${icon('flag')}</span>`, name: '指名の依頼', role: '', n: state.offers.length, last: state.offers.length ? `${CLIENTS[state.offers[0].who]}から依頼が届いています` : 'いまは届いていません' });
+    if (state.offers.length || hunterRank() >= 1) list.unshift({ id: 'offer', face: `<span class="app-ic sm offer-ic" style="--app:#e0802a">${appGlyph('flag')}</span>`, name: '指名の依頼', role: '', n: state.offers.length, last: state.offers.length ? `${CLIENTS[state.offers[0].who]}から依頼が届いています` : 'いまは届いていません' });
     return list;
 }
 const bubble = (body, reply = '') => `<div class="bubble-row"><div class="bubble">${body}</div></div>${reply ? `<div class="reply">${reply}</div>` : ''}`;
@@ -673,7 +673,7 @@ const APPS = [
     { id: 'settings', name: '設定', icon: 'gear', color: '#6b7280', view: () => renderSettingsApp() },
 ];
 const APP_BY_ID = Object.fromEntries(APPS.map((a) => [a.id, a]));
-const appIcon = (a, cls = '') => `<span class="app-ic ${cls}" style="--app:${a.color}">${icon(a.icon)}</span>`;
+const appIcon = (a, cls = '') => `<span class="app-ic ${cls}" style="--app:${a.color}">${appGlyph(a.icon)}</span>`;
 // アプリの右上に出す数。赤い点だけのときは -1
 function appBadge(id) {
     if (id === 'msg') return contacts().reduce((n, who) => n + chatBadge(who), 0) + state.offers.length;
@@ -695,7 +695,7 @@ function renderTabs() {
     document.getElementById('app').style.setProperty('--app', a ? a.color : 'var(--accent)');
     if (a && $('appTitle').textContent !== a.name) {
         $('appTitle').textContent = a.name;
-        $('appIcon').innerHTML = icon(a.icon);
+        $('appIcon').innerHTML = appGlyph(a.icon);
     }
 }
 function renderView() { morph($('view'), APP_BY_ID[app] ? APP_BY_ID[app].view() : renderHome()); }

@@ -61,6 +61,25 @@ function icon(name, cls = '') {
     return `<svg class="ic ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON_PATHS[name] || ''}</svg>`;
 }
 
+// アプリのアイコン（白く塗った記号。細部はアプリの色 --app）
+const APP_GLYPHS = {
+    map: '<path class="gw" d="M3 6.2l6-2.2v14l-6 2.2z"/><path class="gs" d="M9 4l6 2.2v14L9 18z"/><path class="gw" d="M15 6.2L21 4v14l-6 2.2z"/><path class="ga" d="M12 6.5a3 3 0 0 1 3 3c0 2.2-3 5-3 5s-3-2.8-3-5a3 3 0 0 1 3-3z" stroke="#fff" stroke-width="1.2"/><circle class="gw" cx="12" cy="9.5" r="1.1"/>',
+    cart: '<path d="M2.5 3.5h3l.6 3H21l-2.3 8.6a1.5 1.5 0 0 1-1.4 1.1H8.4L5 5.2" fill="none" stroke="#fff" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/><path class="gw" d="M6.4 7.2h14l-2 7.3H7.9z"/><path class="gl" d="M10 9.5v3M13.5 9.5v3M17 9.5v3" stroke-width="1.5"/><circle class="gw" cx="9" cy="19.5" r="1.8"/><circle class="gw" cx="17" cy="19.5" r="1.8"/>',
+    folder: '<path class="gs" d="M3 6a2 2 0 0 1 2-2h4.2l2 2H19a2 2 0 0 1 2 2v2H3z"/><rect class="gw" x="6" y="7" width="12" height="6" rx="1" opacity=".9"/><path class="gw" d="M2.5 10.5A1.5 1.5 0 0 1 4 9h16a1.5 1.5 0 0 1 1.5 1.5L20.6 19a2 2 0 0 1-2 1.8H5.4a2 2 0 0 1-2-1.8z"/><rect class="ga" x="9.5" y="12.5" width="5" height="1.8" rx=".9"/>',
+    user: '<rect class="gw" x="2.5" y="5" width="19" height="14" rx="2.5"/><rect class="ga" x="5" y="8" width="6" height="7.5" rx="1"/><circle class="gw" cx="8" cy="10.6" r="1.5"/><path class="gw" d="M5.6 15.5c.4-1.6 1.3-2.4 2.4-2.4s2 .8 2.4 2.4z"/><path class="gl" d="M13 9.5h6M13 12h5M13 14.5h3.5" stroke-width="1.5"/>',
+    pulse: '<path class="gw" d="M12 21s-8.5-5-8.5-11.2A4.6 4.6 0 0 1 12 7a4.6 4.6 0 0 1 8.5 2.8C20.5 16 12 21 12 21z"/><path class="gl" d="M4.5 12.5h3.6l1.6-3.4 2.8 6.4 1.8-3h5.2" stroke-width="1.8"/>',
+    chat: '<path class="gw" d="M4 4.5h16a1.5 1.5 0 0 1 1.5 1.5v10a1.5 1.5 0 0 1-1.5 1.5H10l-5.5 4v-4H4A1.5 1.5 0 0 1 2.5 16V6A1.5 1.5 0 0 1 4 4.5z"/><circle class="ga" cx="8" cy="11" r="1.4"/><circle class="ga" cx="12" cy="11" r="1.4"/><circle class="ga" cx="16" cy="11" r="1.4"/>',
+    alert: '<path class="gw" d="M3 9.5h3.5l9-5v15l-9-5H3z"/><path class="gs" d="M6.5 14.5l1.5 5.5h2.5l-1.2-5.2"/><path d="M18.5 9a4 4 0 0 1 0 6M20.5 6.5a7.5 7.5 0 0 1 0 11" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round"/>',
+    book: '<path class="gw" d="M2.5 5.5C5 4.5 8.5 4.5 11.3 6.2V20c-2.8-1.6-6.3-1.6-8.8-.6z"/><path class="gs" d="M21.5 5.5C19 4.5 15.5 4.5 12.7 6.2V20c2.8-1.6 6.3-1.6 8.8-.6z"/><path class="gl" d="M5 9.5c1.5-.4 3-.3 4.3.3M5 12.5c1.5-.4 3-.3 4.3.3" stroke-width="1.3"/>',
+    gear: '<path class="gw" d="M18.7 10.1 L21.4 10.4 L21.4 13.6 L18.7 13.9 A7 7 0 0 1 18.1 15.5 L19.8 17.5 L17.5 19.8 L15.5 18.1 A7 7 0 0 1 13.9 18.7 L13.6 21.4 L10.4 21.4 L10.1 18.7 A7 7 0 0 1 8.5 18.1 L6.5 19.8 L4.2 17.5 L5.9 15.5 A7 7 0 0 1 5.3 13.9 L2.6 13.6 L2.6 10.4 L5.3 10.1 A7 7 0 0 1 5.9 8.5 L4.2 6.5 L6.5 4.2 L8.5 5.9 A7 7 0 0 1 10.1 5.3 L10.4 2.6 L13.6 2.6 L13.9 5.3 A7 7 0 0 1 15.5 5.9 L17.5 4.2 L19.8 6.5 L18.1 8.5 A7 7 0 0 1 18.7 10.1Z"/><circle class="ga" cx="12" cy="12" r="3.4"/>',
+    flag: '<path d="M5.5 21V3.5" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round"/><path class="gw" d="M6.5 4h13l-2.6 4.5L19.5 13h-13z"/><circle class="ga" cx="12" cy="8.5" r="1.8"/>',
+};
+
+function appGlyph(name) {
+    if (!APP_GLYPHS[name]) return icon(name);
+    return `<svg class="ic ag" viewBox="0 0 24 24" aria-hidden="true">${APP_GLYPHS[name]}</svg>`;
+}
+
 function yenSvg(cls = '') {
     return `<svg class="ic yen ${cls}" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.5" fill="#e9c35a" stroke="#a8812a" stroke-width="1.6"/><path d="M8.5 7l3.5 5 3.5-5M12 12v5.5M9 12.5h6M9 15h6" stroke="#7a5a18" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 }
