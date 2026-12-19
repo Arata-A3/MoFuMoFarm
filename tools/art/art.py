@@ -19,7 +19,7 @@ SHEETS = [
     {'id': 'npcs', 'cols': 2, 'rows': 2, 'names': ['hayase', 'kuga', 'miyauchi', 'voice'], 'soft': ['voice']},
     {'id': 'npcs2', 'cols': 2, 'rows': 2, 'names': ['kanamura', 'shinomiya', 'hinata', 'onodera'], 'flip': ['kanamura', 'shinomiya', 'hinata']},
     {'id': 'npcs3', 'cols': 2, 'rows': 2, 'names': ['haruno', 'nanase', 'himuro', 'kirishima']},
-    {'id': 'npcs4', 'cols': 2, 'rows': 1, 'names': ['amamiya', 'ayase']},
+    {'id': 'npcs4', 'cols': 2, 'rows': 1, 'names': ['amamiya', 'ayase'], 'bottom': 0.69},
 ]
 
 
@@ -106,6 +106,8 @@ def main():
         if not os.path.exists(path):
             print('なし:', path); continue
         src = Image.open(path).convert('RGB')
+        if 'bottom' in sh:  # 胸から上の範囲をほかの絵にそろえるため、下を切る
+            src = src.crop((0, 0, src.width, round(src.height * sh['bottom'])))
         fill = ~magenta(np.asarray(src))
         xs = cuts(fill.sum(axis=0), sh['cols'])
         ys = cuts(fill.sum(axis=1), sh['rows'])
