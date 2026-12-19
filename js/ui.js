@@ -556,6 +556,8 @@ const GOAL_SAY = {
     sold: (n) => `素材を ${fmt(n)} 個、うちに売ってもらえませんか？ お店を盛り上げたいんです！`,
     lv: (n) => `レベル ${n} になったら連絡して。話はそれからよ。`,
     abil: (n) => `能力を ${n} 個覚えたら、研究所に記録させて。`,
+    play: (n) => `あと ${n} 時間、ずっと一緒にいてくれる？ 探索してるあいだ、ずっと見てるから。`,
+    board: (n) => `訓練で素質を ${n} 個伸ばしたら、ぜひ教えてください。成長の章を書きたいのです。`,
     fame: (n) => `世間で ${HUNTER_RANKS[n]} ランク級だと噂されるようになったら、特集を組ませてください。`,
 };
 // 依頼を果たしたときの、こちらからの報告
@@ -572,6 +574,8 @@ const GOAL_REPORT = {
     sold: (n) => `素材を ${fmt(n)} 個売りました。`,
     lv: (n) => `レベル ${n} になったよ。`,
     abil: (n) => `能力を ${n} 個覚えました。`,
+    play: (n) => `探索を ${n} 時間続けたよ。`,
+    board: (n) => `訓練で素質を ${n} 個伸ばしました。`,
     fame: () => '特集の件、そろそろどうでしょう。',
 };
 const chatName = (text) => text.replaceAll('{name}', heroName());
@@ -612,7 +616,7 @@ function friendBar(who) {
     const pct = (v) => `${Math.round(v * 100)}%`;
     const perks = lv ? `${perk.label} ${pct(perk.per * lv)}・依頼の報酬の上乗せ ${pct(FRIEND_REWARD * lv)}` : `${FRIEND_NAMES[1]}になると${perk.label}`;
     const name = c.ex ? '元恋人' : FRIEND_NAMES[lv];
-    const leave = c.love ? `<button class="btn ghost sm friend-leave" data-act="breakup" data-who="${who}">別れる</button>` : '';
+    const leave = c.love && c.talk !== 'plead' ? `<button class="btn ghost sm friend-leave" data-act="breakup" data-who="${who}">別れる</button>` : '';
     return `<span class="friend"><span class="friend-lv${c.ex ? ' ex' : ''}">${icon('heart')}<b>${name}</b></span>${bar(ratio, 'thin')}</span><small class="friend-perk">${esc(perks)}</small>${leave}`;
 }
 function renderThread(id) {

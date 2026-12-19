@@ -1,7 +1,7 @@
 // ゲームの中身: 状態・戦い・落とし物・レイド・武器の強化・保存
 'use strict';
 
-const APP_VERSION = '3.23';
+const APP_VERSION = '3.24';
 const SAVE_VERSION = 2;
 const AUTO_MS = 600;           // オートで 1 回動くまでの間
 const AUTO_CATCHUP = 6000;     // 裏に回っていた分をまとめて動かす上限の回数
@@ -830,6 +830,8 @@ function goalValue(g) {
         case 'sold': return state.stats.sold;
         case 'lv': return state.lv;
         case 'abil': return Object.keys(state.abil).length;
+        case 'play': return Math.floor(state.stats.playSec / 3600);
+        case 'board': return Object.keys(state.board).length;
         default: return 0;
     }
 }
@@ -888,10 +890,21 @@ function addFriend(who, n, now) {
 }
 // 告白が届くか: 親友になり、待ってもらった時間が過ぎた。元恋人ならよりを戻す話になる
 const canConfess = (who, now) => !!CHAT[who].confess && friendLv(who) === FRIEND_LV.length - 1 && now >= (state.chat[who].confessAt || 0);
-// 恋人と別れる。元恋人になり、友好度が下がる
+// 恋人と別れる。元恋人になり、友好度が下がる。plead のある人は食い下がり、その返事で決まる
 function breakUp(who, now = Date.now()) {
     const c = state.chat[who];
-    if (!c || !c.love) return false;
+    if (!c || !c.love || c.talk === 'plead') return false;
+    if (CHAT[who].plead) {
+        chatPush(c, { t: now, me: 1, text: BREAK_UP });
+        CHAT[who].plead[0].forEach((text, i) => chatPush(c, { t: now + 1 + i, text }));
+        c.talk = 'plead';
+        return true;
+    }
+    endLove(who, now, BREAK_UP, CHAT[who].exBye);
+    return true;
+}
+function endLove(who, now, mine, reply) {
+    const c = state.chat[who];
     delete c.love;
     c.ex = 1;
     c.fp = EX_FP;
@@ -899,15 +912,15 @@ function breakUp(who, now = Date.now()) {
     c.used = [];
     c.confessAt = 0;
     c.talkAt = now + rnd(...CHAT_TALK_WAIT) * 60000;
-    chatPush(c, { t: now, me: 1, text: BREAK_UP });
-    chatPush(c, { t: now + 1, text: CHAT[who].exBye, ex: 1 });
-    return true;
+    chatPush(c, { t: now, me: 1, text: mine });
+    chatPush(c, { t: now + 1, text: reply, ex: 1 });
 }
 // 返事を待っている話の、返事 2 つ
 function talkPairs(who, talk) {
     if (talk === 'greet') return CHAT[who].greet[1];
     if (talk === 'confess') return CHAT[who].confess[1];
     if (talk === 'reunion') return CHAT[who].reunion[1];
+    if (talk === 'plead') return CHAT[who].plead[1];
     const t = talkDef(who, talk);
     return t ? t[1] : null;
 }
@@ -933,6 +946,19 @@ function nextGoalFor(who) {
     }
     return best;
 }
+// 返事をしないでいると、続けてメッセージが届く。届いた数は最後の自分の言葉からの nag の数で数える
+function nag(who, now) {
+    const c = state.chat[who], list = CHAT[who].nags;
+    if (!list || c.ex || c.talk == null) return false;
+    const last = c.log[c.log.length - 1];
+    if (!last || last.me || now < last.t + NAG_WAIT * 1000) return false;
+    let n = 0;
+    for (let i = c.log.length - 1; i >= 0 && !c.log[i].me; i--) if (c.log[i].nag) n++;
+    if (n >= list.length) return false;
+    chatPush(c, { t: now, text: list[n], nag: 1 });
+    c.unread++;
+    return true;
+}
 // 時間で届くメッセージ。返り値: メッセージが届いた人
 function chatTick(now) {
     const got = [];
@@ -942,6 +968,7 @@ function chatTick(now) {
             continue;
         }
         const c = state.chat[who];
+        if (nag(who, now)) got.push(who);
         if (c.talk === 'greet') continue;
         if (!c.goal && now >= c.next) {
             const g = nextGoalFor(who);
@@ -971,6 +998,12 @@ function chatReply(who, i, now = Date.now()) {
     const pair = (talkPairs(who, c.talk) || [])[i];
     if (!pair) return false;
     if (c.talk === 'confess' || c.talk === 'reunion') return confessReply(who, i, pair, now);
+    if (c.talk === 'plead') {
+        c.talk = null;
+        if (i === 0) endLove(who, now, pair[0], pair[1]);
+        else { chatPush(c, { t: now, me: 1, text: pair[0] }); chatPush(c, { t: now + 1, text: pair[1] }); }
+        return true;
+    }
     const like = CHAT[who].likes[c.talk === 'greet' ? 0 : 1 + c.talk] === i;
     chatPush(c, { t: now, me: 1, text: pair[0] });
     chatPush(c, Object.assign({ t: now + 1, text: pair[1] }, like ? { like: 1 } : {}));
@@ -1114,10 +1147,10 @@ function mergeState(p) {
         if (!CHAT[who] || !c || typeof c !== 'object') return;
         const reward = (r) => Object.fromEntries(Object.entries(obj(r)).filter(([k, v]) => (k === 'yen' || ITEM_BY_ID[k]) && num(v) > 0).map(([k, v]) => [k, num(v)]));
         const log = (Array.isArray(c.log) ? c.log : []).filter((e) => e && num(e.t) > 0 && (typeof e.text === 'string' || GOAL_BY_ID[e.g])).slice(-CHAT_LOG_MAX)
-            .map((e) => Object.assign({ t: e.t }, e.me ? { me: 1 } : {}, typeof e.text === 'string' ? { text: e.text.slice(0, 200) } : { g: e.g }, e.r ? { r: reward(e.r) } : {},
-                e.like ? { like: 1 } : {}, Number.isInteger(e.up) && FRIEND_NAMES[e.up] ? { up: e.up } : {}, e.ex ? { ex: 1 } : {}));
+            .map((e) => Object.assign({ t: e.t }, e.me ? { me: 1 } : {}, typeof e.text === 'string' ? { text: e.text.slice(0, 400) } : { g: e.g }, e.r ? { r: reward(e.r) } : {},
+                e.like ? { like: 1 } : {}, Number.isInteger(e.up) && FRIEND_NAMES[e.up] ? { up: e.up } : {}, e.ex ? { ex: 1 } : {}, e.nag ? { nag: 1 } : {}));
         const goal = GOAL_BY_ID[c.goal] && GOAL_BY_ID[c.goal].who === who && !s.goals[c.goal] ? c.goal : null;
-        const talk = c.talk === 'greet' ? 'greet' : (c.talk === 'confess' || c.talk === 'reunion') && CHAT[who].confess ? c.talk : Number.isInteger(c.talk) && talkDef(who, c.talk) ? c.talk : null;
+        const talk = c.talk === 'greet' ? 'greet' : (c.talk === 'confess' || c.talk === 'reunion') && CHAT[who].confess ? c.talk : c.talk === 'plead' && c.love && CHAT[who].plead ? 'plead' : Number.isInteger(c.talk) && talkDef(who, c.talk) ? c.talk : null;
         s.chat[who] = { log, unread: Math.floor(num(c.unread)), fp: Math.floor(num(c.fp)), goal, next: num(c.next), talk, talkAt: num(c.talkAt),
             used: (Array.isArray(c.used) ? c.used : []).filter((i) => Number.isInteger(i) && talkDef(who, i)), prior: Math.floor(num(c.prior)), confessAt: num(c.confessAt) };
         if (c.love && CHAT[who].confess) s.chat[who].love = 1;
