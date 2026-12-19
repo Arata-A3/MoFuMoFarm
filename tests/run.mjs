@@ -544,8 +544,26 @@ test('鍛冶と目標: 素材で武器を作り、目標の報酬を受け取れ
         hc.talk = null; hc.used = talkList('hayase').map((_, i) => i).slice(0, CHAT.hayase.talks.length + CHAT.hayase.talks2.length); hc.talkAt = 0; chatTick(Date.now());
         ok(hc.talk >= CHAT.hayase.talks.length + CHAT.hayase.talks2.length, '恋人だけの話をする');
         renderView(); ok(document.querySelectorAll('[data-act=chatreply]').length === 2, '恋人の話にも返事できる');
+        // 雨宮: 返事をしないと続けて届き、別れるときは食い下がる
+        const t1 = Date.now(); state.story.in4 = true; chatTick(t1);
+        const ac = state.chat.amamiya; ok(ac && ac.talk === 'greet', '雨宮さんと出会う');
+        chatTick(t1 + 1000); eq(ac.log.filter(e => e.nag).length, 0, 'すぐには続けて届かない');
+        for (let k = 1; k <= CHAT.amamiya.nags.length + 2; k++) chatTick(t1 + k * (NAG_WAIT * 1000 + 1));
+        eq(ac.log.filter(e => e.nag).length, CHAT.amamiya.nags.length, '返事をしないと続けて届き、決まった数で止まる');
+        chatReply('amamiya', 0); const nl = ac.log.length; ac.talkAt = t1 + 1e12; ac.next = t1 + 1e12; chatTick(t1 + 1e10); eq(ac.log.length, nl, '返事をすると止まる');
+        ac.love = 1; ac.talk = null; ok(breakUp('amamiya') && ac.talk === 'plead' && ac.love, '別れようとすると食い下がる');
+        msgThread = 'amamiya'; renderView();
+        ok(!document.querySelector('[data-act=breakup]') && document.querySelectorAll('[data-act=chatreply]').length === 2, '食い下がられたら 2 つから選ぶ');
+        chatReply('amamiya', 1); ok(ac.love && ac.talk === null, 'やめると恋人のまま');
+        breakUp('amamiya'); chatReply('amamiya', 0); ok(!ac.love && ac.ex, 'それでも別れると元恋人');
+        state.stats.playSec = 3600 * 5; eq(goalValue({ type: 'play' }), 5, '探索した時間の目標');
+        eq(goalValue({ type: 'board' }), Object.keys(state.board).length, '素質の目標');
+        state.story.out6 = true; chatTick(Date.now()); ok(state.chat.ayase, '綾瀬さんと出会う');
+        state.chat.ayase.log.push({ t: Date.now(), text: CHAT.ayase.talks[0][0] });
+        msgThread = 'hayase';
         const back = mergeState(JSON.parse(JSON.stringify(state)));
         eq(JSON.stringify(back.chat), JSON.stringify(state.chat), '会話は保存して戻せる');
+        eq(back.chat.ayase.log.at(-1).text, CHAT.ayase.talks[0][0], '長いメッセージも保存できる');
     `);
 });
 
@@ -872,6 +890,9 @@ if (process.env.SHOTS) {
                 await run(`state.story.out1 = true; chatTick(Date.now()); msgThread = 'kanamura'; renderView();`); await sleep(150); await shot(`${tag}-${theme}-thread2`);
                 await run(`const k = state.chat.kanamura; k.talk = null; k.love = 1; renderView(); scrollChatEnd();`); await sleep(150); await shot(`${tag}-${theme}-thread-love`);
                 await run(`breakUp('kanamura'); renderView(); scrollChatEnd();`); await sleep(150); await shot(`${tag}-${theme}-thread-ex`);
+                await run(`state.story.in4 = true; state.story.out6 = true; const t2 = Date.now() - 1e7; chatTick(t2); for (let k = 1; k <= 3; k++) chatTick(t2 + k * (NAG_WAIT * 1000 + 1)); msgThread = 'amamiya'; renderView(); scrollChatEnd();`); await sleep(150); await shot(`${tag}-${theme}-thread-nag`);
+                await run(`const a = state.chat.amamiya; chatReply('amamiya', 0); a.love = 1; breakUp('amamiya'); renderView(); scrollChatEnd();`); await sleep(150); await shot(`${tag}-${theme}-thread-plead`);
+                await run(`const y = state.chat.ayase; chatReply('ayase', 0); y.talk = 0; chatPush(y, { t: Date.now(), text: CHAT.ayase.talks[0][0] }); msgThread = 'ayase'; renderView(); scrollChatEnd();`); await sleep(150); await shot(`${tag}-${theme}-thread-long`);
                 await run(`msgThread = null; renderView();`); await sleep(150); await shot(`${tag}-${theme}-threads`);
                 await run(`startFrom({ kind: 'exam', r: 3 }); for (let i = 0; i < 2; i++) act('attack'); renderAll();`); await sleep(150); await shot(`${tag}-${theme}-exam`);
                 await run(`battle.enemy.hp = 1; act('attack'); renderAll();`); await sleep(350); await shot(`${tag}-${theme}-pass`);

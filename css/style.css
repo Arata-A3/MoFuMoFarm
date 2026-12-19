@@ -733,6 +733,7 @@ h3.sub { font-size: 13px; color: var(--muted); margin: 14px 0 6px; font-weight: 
 .reply .btn { border-radius: 18px 18px 4px 18px; min-height: 36px; padding: 6px 18px; }
 .goal-msg { display: flex; flex-direction: column; gap: 6px; }
 .bubble-row.mine { justify-content: flex-end; }
+.bubble > span { white-space: pre-line; }
 .bubble-row.mine .bubble { border-radius: 18px 18px 4px 18px; background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
 .bubble .got { display: flex; align-items: center; gap: 4px; font-size: 12px; color: var(--good, #2e7d4f); }
 .bubble .got .ic { width: 1.1em; height: 1.1em; }
