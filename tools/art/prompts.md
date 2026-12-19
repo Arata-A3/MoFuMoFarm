@@ -61,3 +61,23 @@ Order, left to right, top to bottom:
 3. Hinata: girl, about 17, rookie dungeon explorer, orange windbreaker over a school sailor uniform, light brown hair in two short pigtails, big bright eyes, eager excited smile.
 4. Onodera: woman, about 25, reporter for a dungeon news magazine, beige trench coat over a striped shirt, long dark hair in a loose side braid, small camera strap on her shoulder, curious friendly smile.
 ```
+
+## npcs3（新しく出会う 6 人、3×2）
+
+```
+Create ONE wide image (3:2) containing a 3x2 grid of 6 separate character portraits for a mobile RPG.
+
+Style: modern Japanese mobile RPG character portrait, clean anime illustration, crisp dark outlines, cel shading with two tones, soft cool-blue rim light, muted realistic colors, urban low-fantasy mood set in present-day Tokyo where dungeons have appeared. Every portrait must use exactly the same art style, line weight, lighting and framing, as if from one game. All characters are adult women and look attractive and charming.
+
+Framing: bust shot from the chest up, head and shoulders centered in the cell, the face about 40% of the cell height, three-quarter view with the face turned toward the left side of the image, eyes looking at the viewer. Same head size and same eye height in every cell.
+
+Background: the whole image background is flat solid magenta #FF00FF, including clear gaps between the cells. Do not use magenta or pink anywhere on the characters. No cell backgrounds, no frames, no borders, no text, no numbers, no logos, no signatures.
+
+Order, left to right, top to bottom:
+1. Haruno: woman, 20, cheerful dungeon live streamer, bright brown hair in a side ponytail, oversized mint green hoodie, a small action camera clipped to her chest, big energetic smile showing one snaggletooth.
+2. Nanase: woman, 19, shop girl at a dungeon material buying shop, soft black bob hair, light blue head scarf, beige apron over a white blouse, big round eyes, slightly shy bright smile.
+3. Himuro: woman, 23, top-ranked dungeon explorer, long straight silver hair, white and navy long combat coat with a high collar, sharp cold blue eyes, cool expressionless face with a hint of blush.
+4. Kirishima: woman, 26, researcher at a dungeon research institute, black hair tied up loosely, white lab coat over a dark turtleneck, thin rimless glasses, sleepy calm half-closed eyes, faint smile.
+5. Amamiya: woman, 21, healer explorer, black twin tails tied with black ribbons, frilled black blouse with a small cross pendant, red eye makeup under the eyes, pale skin, sweet but slightly unsettling smile, eyes fixed on the viewer.
+6. Ayase: woman, 24, novelist, long dark brown hair loosely tied at the nape and draped over one shoulder, round glasses, cream knit cardigan over a white blouse, holding a fountain pen near her lips, gentle earnest smile.
+```
