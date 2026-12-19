@@ -1,7 +1,7 @@
 // ゲームの中身: 状態・戦い・落とし物・レイド・武器の強化・保存
 'use strict';
 
-const APP_VERSION = '3.22';
+const APP_VERSION = '3.23';
 const SAVE_VERSION = 2;
 const AUTO_MS = 600;           // オートで 1 回動くまでの間
 const AUTO_CATCHUP = 6000;     // 裏に回っていた分をまとめて動かす上限の回数
@@ -42,7 +42,7 @@ function makeDefault() {
         story: {},
         goals: {},
         chat: {},
-        stats: { kills: 0, stages: 0, raids: 0, rare: 0, playSec: 0, started: Date.now() },
+        stats: { kills: 0, stages: 0, raids: 0, rare: 0, sold: 0, playSec: 0, started: Date.now() },
         settings: { theme: 'auto' },
         lastTick: Date.now(),
     };
@@ -81,6 +81,7 @@ function sellItem(id, n) {
     n = Math.min(n, have(id));
     if (n <= 0) return 0;
     addItem(id, -n);
+    state.stats.sold += n;
     const y = sellPrice(id) * n;
     state.yen += y;
     return y;
@@ -581,18 +582,18 @@ function win() {
         b.share = Math.min(1, r.mine / r.maxHp);
     } else {
         const g = info.gate.index;
-        if (chance(DROP.rare)) addGot(matId(g, 2), 1);
+        if (chance(DROP.rare * (1 + friendPerk('rare')))) addGot(matId(g, 2), 1);
         if (info.boss && chance(DROP.bossRare)) addGot(matId(g, 3), 1);
         const dropW = WEAPONS.find((w) => w.how === 'drop' && w.gate === g);
         const bossW = WEAPONS.find((w) => w.how === 'boss' && w.gate === g);
         if (dropW && chance(DROP.weapon)) b.weapons.push(dropW.id);
         if (info.boss && bossW && chance(DROP.bossWeapon)) b.weapons.push(bossW.id);
-        if (chance(DROP.whet)) addGot('whet', 1);
-        if (chance(DROP.awk)) addGot('awk', 1);
+        if (chance(DROP.whet * (1 + friendPerk('whet')))) addGot('whet', 1);
+        if (chance(DROP.awk * (1 + friendPerk('awk')))) addGot('awk', 1);
         if (info.deep && chance(DROP.deep)) addGot('deep', 1);
         if (info.boss) { mulYen = 2; mulExp = 2; }
     }
-    b.yen = Math.round(stageYen(info.d) * mulYen);
+    b.yen = Math.round(stageYen(info.d) * mulYen * (1 + friendPerk('yen')));
     b.exp = Math.round(stageExp(info.d) * mulExp * (1 + friendPerk('exp')));
     // 持ち物に入れる
     Object.assign(b, earn(b.yen));
@@ -825,6 +826,10 @@ function goalValue(g) {
         case 'uncap': return state.weapons.filter((w) => w.star >= STAR_MAX).length;
         case 'kill': return state.stats.kills;
         case 'fame': return hunterRank();
+        case 'stage': return state.stats.stages;
+        case 'sold': return state.stats.sold;
+        case 'lv': return state.lv;
+        case 'abil': return Object.keys(state.abil).length;
         default: return 0;
     }
 }
@@ -1119,7 +1124,7 @@ function mergeState(p) {
         else if (c.ex && CHAT[who].confess) s.chat[who].ex = 1;
     });
     const st = obj(p.stats);
-    ['kills', 'stages', 'raids', 'rare', 'playSec'].forEach((k) => { s.stats[k] = num(st[k]); });
+    ['kills', 'stages', 'raids', 'rare', 'sold', 'playSec'].forEach((k) => { s.stats[k] = num(st[k]); });
     s.stats.started = num(st.started, s.stats.started);
     const set = obj(p.settings);
     if (['auto', 'light', 'dark'].includes(set.theme)) s.settings.theme = set.theme;
