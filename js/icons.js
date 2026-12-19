@@ -56,9 +56,50 @@ const ICON_PATHS = {
     alert: '<path d="M12 3l9.5 17h-19z"/><path d="M12 10v4.5M12 17.5v.01"/>',
 };
 
+// 物のアイコンは塗りの形（細部は半透明か抜き）。ここに無いものは線で描く
+const ICON_FILLED = {
+    sword: "<path d=\"M3 3h3.5l11 11-3.5 3.5L3 6.5z\"/><path d=\"M11.3 18.8l7.5-7.5 1.4 1.4-7.5 7.5z\"/><path d=\"M16.2 16.2l3.6 3.6\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" stroke-width=\"2.6\" opacity=\".5\"/><circle cx=\"20.6\" cy=\"20.6\" r=\"1.4\"/>",
+    raid: "<path fill-rule=\"evenodd\" d=\"M12 3c-5 0-8 3.5-8 8 0 2.6 1.2 4.4 3 5.5V20a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1v-3.5c1.8-1.1 3-2.9 3-5.5 0-4.5-3-8-8-8zM9 9.1a1.9 1.9 0 1 0 0 3.8 1.9 1.9 0 1 0 0-3.8zM15 9.1a1.9 1.9 0 1 0 0 3.8 1.9 1.9 0 1 0 0-3.8zM12 13.6l-1.1 2h2.2zM10.1 18h1.1v3h-1.1zM12.8 18h1.1v3h-1.1z\"/>",
+    board: "<path d=\"M10.2 10.2L6.4 6.4M13.8 10.2l3.8-3.8M10.2 13.8l-3.8 3.8M13.8 13.8l3.8 3.8\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" opacity=\".5\"/><circle cx=\"12\" cy=\"12\" r=\"3.2\"/><circle cx=\"5\" cy=\"5\" r=\"2.4\"/><circle cx=\"19\" cy=\"5\" r=\"2.4\"/><circle cx=\"5\" cy=\"19\" r=\"2.4\"/><circle cx=\"19\" cy=\"19\" r=\"2.4\"/>",
+    grid: "<rect x=\"3\" y=\"3\" width=\"8\" height=\"8\" rx=\"2\"/><rect x=\"13\" y=\"3\" width=\"8\" height=\"8\" rx=\"2\" opacity=\".5\"/><rect x=\"3\" y=\"13\" width=\"8\" height=\"8\" rx=\"2\" opacity=\".5\"/><rect x=\"13\" y=\"13\" width=\"8\" height=\"8\" rx=\"2\"/>",
+    hammer: "<path d=\"M14 3.5l6.5 6.5-3.5 3.5L10.5 7z\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linejoin=\"round\"/><path d=\"M11.2 9.6l3.2 3.2-8.4 8.4-3.2-3.2z\" opacity=\".5\"/>",
+    bag: "<path d=\"M9 8V6a3 3 0 0 1 6 0v2\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M5.6 7.5h12.8a1 1 0 0 1 1 .9l1 11.5a1 1 0 0 1-1 1.1H4.6a1 1 0 0 1-1-1.1l1-11.5a1 1 0 0 1 1-.9z\"/>",
+    flag: "<path d=\"M5 21V3.5\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" stroke-width=\"2.2\"/><path d=\"M6 4h12.5l-2.6 4.5 2.6 4.5H6z\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linejoin=\"round\"/>",
+    gear: "<path fill-rule=\"evenodd\" d=\"M18.7 10.1 L21.4 10.4 L21.4 13.6 L18.7 13.9 A7 7 0 0 1 18.1 15.5 L19.8 17.5 L17.5 19.8 L15.5 18.1 A7 7 0 0 1 13.9 18.7 L13.6 21.4 L10.4 21.4 L10.1 18.7 A7 7 0 0 1 8.5 18.1 L6.5 19.8 L4.2 17.5 L5.9 15.5 A7 7 0 0 1 5.3 13.9 L2.6 13.6 L2.6 10.4 L5.3 10.1 A7 7 0 0 1 5.9 8.5 L4.2 6.5 L6.5 4.2 L8.5 5.9 A7 7 0 0 1 10.1 5.3 L10.4 2.6 L13.6 2.6 L13.9 5.3 A7 7 0 0 1 15.5 5.9 L17.5 4.2 L19.8 6.5 L18.1 8.5 A7 7 0 0 1 18.7 10.1ZM12 9a3 3 0 1 0 0 6 3 3 0 1 0 0-6z\"/>",
+    stop: "<rect x=\"6\" y=\"6\" width=\"12\" height=\"12\" rx=\"2\"/>",
+    play: "<path d=\"M7 4.5l12.5 7.5L7 19.5z\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linejoin=\"round\"/>",
+    potion: "<path d=\"M10 4h4v4.5l4.3 7a4 4 0 0 1-3.5 6H9.2a4 4 0 0 1-3.5-6l4.3-7z\" opacity=\".5\"/><path d=\"M7.3 13h9.4l1.6 2.5a4 4 0 0 1-3.5 6H9.2a4 4 0 0 1-3.5-6z\"/><rect x=\"8.5\" y=\"2\" width=\"7\" height=\"2.6\" rx=\"1.2\"/>",
+    shield: "<path d=\"M12 2.5L4 5.6V12c0 5 3.5 8.2 8 9.3z\"/><path d=\"M12 2.5l8 3.1V12c0 5-3.5 8.2-8 9.3z\" opacity=\".5\"/>",
+    heart: "<path d=\"M12 20.5s-8-4.7-8-10.6A4.4 4.4 0 0 1 12 7.3a4.4 4.4 0 0 1 8 2.6c0 5.9-8 10.6-8 10.6z\"/>",
+    cloud: "<path d=\"M7 19a5 5 0 0 1-.8-9.9A6.5 6.5 0 0 1 18.5 9.6 4.7 4.7 0 0 1 17.6 19z\"/>",
+    cloudOff: "<path d=\"M7 19a5 5 0 0 1-.8-9.9A6.5 6.5 0 0 1 18.5 9.6 4.7 4.7 0 0 1 17.6 19z\" opacity=\".5\"/><path d=\"M3 3l18 18\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" stroke-width=\"2.2\"/>",
+    lock: "<path d=\"M8 11V8a4 4 0 0 1 8 0v3\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" stroke-width=\"2.2\"/><path fill-rule=\"evenodd\" d=\"M6.5 10.5h11a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-11a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2zM12 14a1.5 1.5 0 0 0-.8 2.8V18h1.6v-1.2A1.5 1.5 0 0 0 12 14z\"/>",
+    unlock: "<path d=\"M8 10.5V8a4 4 0 0 1 7.6-1.8\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" stroke-width=\"2.2\"/><path fill-rule=\"evenodd\" d=\"M6.5 10.5h11a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-11a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2zM12 14a1.5 1.5 0 0 0-.8 2.8V18h1.6v-1.2A1.5 1.5 0 0 0 12 14z\"/>",
+    clock: "<path fill-rule=\"evenodd\" d=\"M12 2.5a9.5 9.5 0 1 0 0 19 9.5 9.5 0 1 0 0-19zM11 6.5h2v5l3.2 2.1-1.1 1.7L11 12.6z\"/>",
+    star: "<path d=\"M12 3l2.7 5.6 6.1.8-4.5 4.2 1.1 6.1L12 16.8l-5.4 2.9 1.1-6.1-4.5-4.2 6.1-.8z\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linejoin=\"round\"/>",
+    sparkle: "<path d=\"M11 2.5l2 7 7 2-7 2-2 7-2-7-7-2 7-2z\"/><path d=\"M19 2.5l.9 2.1 2.1.9-2.1.9-.9 2.1-.9-2.1-2.1-.9 2.1-.9z\" opacity=\".5\"/>",
+    copy: "<rect x=\"3.5\" y=\"3.5\" width=\"12\" height=\"12\" rx=\"2\" opacity=\".5\"/><rect x=\"8.5\" y=\"8.5\" width=\"12\" height=\"12\" rx=\"2\"/>",
+    trash: "<path d=\"M4 6.5h16M9.5 6V3.8h5V6\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path fill-rule=\"evenodd\" d=\"M5.5 8h13l-1 12.2a1 1 0 0 1-1 .8h-9a1 1 0 0 1-1-.8zM9.2 10.5h1.4v7.5H9.2zM13.4 10.5h1.4v7.5h-1.4z\"/>",
+    sun: "<circle cx=\"12\" cy=\"12\" r=\"4.6\"/><path d=\"M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5L19 19M5 19l1.5-1.5M17.5 6.5L19 5\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>",
+    moon: "<path d=\"M20.5 14.5A8.5 8.5 0 1 1 9.5 3.5a6.8 6.8 0 0 0 11 11z\"/>",
+    monitor: "<rect x=\"2.5\" y=\"3.5\" width=\"19\" height=\"13\" rx=\"2\"/><path d=\"M8 20.5h8M12 16.5v4\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>",
+    book: "<path d=\"M2.5 5c2.6-1 6-1 8.8.8V20.5c-2.8-1.7-6.2-1.7-8.8-.7z\"/><path d=\"M21.5 5c-2.6-1-6-1-8.8.8V20.5c2.8-1.7 6.2-1.7 8.8-.7z\" opacity=\".5\"/>",
+    gift: "<path d=\"M12 8c-1.6-3.2-5.5-4.2-5.5-1.5S10 8 12 8zM12 8c1.6-3.2 5.5-4.2 5.5-1.5S14 8 12 8z\" opacity=\".5\"/><path d=\"M3 9a1 1 0 0 1 1-1h7v4.5H3zM13 8h7a1 1 0 0 1 1 1v3.5h-8zM4.5 14H11v7.5H5.5a1 1 0 0 1-1-1zM13 14h6.5v6.5a1 1 0 0 1-1 1H13z\"/>",
+    door: "<path d=\"M3 21h18\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path fill-rule=\"evenodd\" d=\"M7 3h10a1 1 0 0 1 1 1v16.5H6V4a1 1 0 0 1 1-1zM14.5 10.7a1.3 1.3 0 1 0 0 2.6 1.3 1.3 0 1 0 0-2.6z\"/>",
+    map: "<path d=\"M3 6.2l6-2.2v14l-6 2.2z\"/><path d=\"M9 4l6 2.2v14L9 18z\" opacity=\".5\"/><path d=\"M15 6.2L21 4v14l-6 2.2z\"/>",
+    pin: "<path fill-rule=\"evenodd\" d=\"M12 21.5s-7.5-6.5-7.5-12a7.5 7.5 0 0 1 15 0c0 5.5-7.5 12-7.5 12zM12 6.8a2.7 2.7 0 1 0 0 5.4 2.7 2.7 0 1 0 0-5.4z\"/>",
+    send: "<path d=\"M21.5 2.5L2.5 10.3l7.3 3.9z\"/><path d=\"M21.5 2.5l-11.7 11.7 3.9 7.3z\" opacity=\".5\"/>",
+    chat: "<path fill-rule=\"evenodd\" d=\"M4 4h16a1.5 1.5 0 0 1 1.5 1.5v10A1.5 1.5 0 0 1 20 17h-10l-5.5 4v-4H4a1.5 1.5 0 0 1-1.5-1.5v-10A1.5 1.5 0 0 1 4 4zM8 9.1a1.4 1.4 0 1 0 0 2.8 1.4 1.4 0 1 0 0-2.8zM12 9.1a1.4 1.4 0 1 0 0 2.8 1.4 1.4 0 1 0 0-2.8zM16 9.1a1.4 1.4 0 1 0 0 2.8 1.4 1.4 0 1 0 0-2.8z\"/>",
+    folder: "<path d=\"M3 6a2 2 0 0 1 2-2h4.2l2 2H19a2 2 0 0 1 2 2v2H3z\" opacity=\".5\"/><path d=\"M2.5 10.5A1.5 1.5 0 0 1 4 9h16a1.5 1.5 0 0 1 1.5 1.5L20.6 19a2 2 0 0 1-2 1.8H5.4a2 2 0 0 1-2-1.8z\"/>",
+    cart: "<path d=\"M2.5 3.5h3l2.6 11.8h10.2\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M6.4 7h14.1l-2 7.3H7.9z\"/><circle cx=\"9\" cy=\"19.5\" r=\"1.8\"/><circle cx=\"17\" cy=\"19.5\" r=\"1.8\"/>",
+    user: "<circle cx=\"12\" cy=\"7.8\" r=\"4.3\"/><path d=\"M3.8 21c.8-4.7 4-7.5 8.2-7.5s7.4 2.8 8.2 7.5z\"/>",
+    alert: "<path fill-rule=\"evenodd\" d=\"M10.7 3.8a1.5 1.5 0 0 1 2.6 0l8.4 15a1.5 1.5 0 0 1-1.3 2.2H3.6a1.5 1.5 0 0 1-1.3-2.2zM11 9.5h2v5.5h-2zM11 16.3h2v2h-2z\"/>",
+};
+
 function icon(name, cls = '') {
     if (name === 'yen') return yenSvg(cls);
-    return `<svg class="ic ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON_PATHS[name] || ''}</svg>`;
+    if (ICON_FILLED[name]) return `<svg class="ic ${cls}" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">${ICON_FILLED[name]}</svg>`;
+    return `<svg class="ic ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON_PATHS[name] || ''}</svg>`;
 }
 
 // アプリのアイコン（白く塗った記号。細部はアプリの色 --app）
