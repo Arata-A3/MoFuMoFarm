@@ -589,8 +589,11 @@ h3.sub { font-size: 13px; color: var(--muted); margin: 14px 0 6px; font-weight: 
 .view:not(.is-home), .appbar { --accent: var(--app); --accent-soft: color-mix(in srgb, var(--app) 16%, var(--panel)); --accent-text: #fff; }
 .app-ic { display: grid; place-items: center; width: 58px; height: 58px; border-radius: 16px; color: #fff; background: linear-gradient(160deg, color-mix(in srgb, var(--app) 78%, #fff), var(--app) 60%, color-mix(in srgb, var(--app) 82%, #000)); box-shadow: 0 3px 8px color-mix(in srgb, var(--app) 35%, transparent); }
 .app-ic .ic { width: 30px; height: 30px; }
+.app-ic .ag { width: 34px; height: 34px; }
+.ag .gw { fill: #fff; } .ag .gs { fill: rgba(255, 255, 255, .55); } .ag .ga { fill: var(--app); }
+.ag .gl { fill: none; stroke: var(--app); stroke-linecap: round; stroke-linejoin: round; }
 #appIcon { width: 30px; height: 30px; border-radius: 9px; --app: inherit; background: var(--app); }
-#appIcon .ic { width: 18px; height: 18px; }
+#appIcon .ic { width: 20px; height: 20px; }
 
 /* ホーム */
 .view.is-home { padding-top: 8px; }
@@ -710,7 +713,7 @@ h3.sub { font-size: 13px; color: var(--muted); margin: 14px 0 6px; font-weight: 
 .thread { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: none; background: none; text-align: left; position: relative; }
 .thread + .thread { border-top: 1px solid var(--line); }
 .thread > .face, .thread > .app-ic { width: 48px; height: 48px; border-radius: 50%; flex-shrink: 0; }
-.thread > .app-ic .ic { width: 24px; height: 24px; }
+.thread > .app-ic .ic { width: 26px; height: 26px; }
 .thread-body { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.35; }
 .thread-body b small { font-weight: 400; color: var(--muted); font-size: 11px; margin-left: 6px; }
 .thread-body > small { color: var(--muted); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
