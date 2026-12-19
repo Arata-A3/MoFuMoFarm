@@ -18,7 +18,7 @@ SHEETS = [
     {'id': 'heroes', 'cols': 3, 'rows': 3, 'names': ['h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'h7', 'h8', 'h9']},
     {'id': 'npcs', 'cols': 2, 'rows': 2, 'names': ['hayase', 'kuga', 'miyauchi', 'voice'], 'soft': ['voice']},
     {'id': 'npcs2', 'cols': 2, 'rows': 2, 'names': ['kanamura', 'shinomiya', 'hinata', 'onodera'], 'flip': ['kanamura', 'shinomiya', 'hinata']},
-    {'id': 'npcs3', 'cols': 2, 'rows': 2, 'names': ['haruno', 'nanase', 'himuro', 'kirishima']},
+    {'id': 'npcs3', 'cols': 2, 'rows': 2, 'names': ['haruno', 'nanase', 'himuro', 'kirishima'], 'flip': ['haruno', 'himuro']},
     {'id': 'npcs4', 'cols': 2, 'rows': 1, 'names': ['amamiya', 'ayase'], 'bottom': 0.69},
 ]
 
