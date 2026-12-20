@@ -1,7 +1,7 @@
 // ゲームの中身: 状態・戦い・落とし物・レイド・武器の強化・保存
 'use strict';
 
-const APP_VERSION = '3.29';
+const APP_VERSION = '3.30';
 const SAVE_VERSION = 2;
 const AUTO_MS = 600;           // オートで 1 回動くまでの間
 const AUTO_CATCHUP = 6000;     // 裏に回っていた分をまとめて動かす上限の回数
@@ -191,13 +191,6 @@ function sellAllN() {
     let y = 0, n = 0;
     state.weapons.filter((o) => WEAPON_BY_ID[o.id].rar === 'N' && !o.lock && !inGrid(o.uid) && o.lv === 1 && o.star === 0).forEach((o) => { y += sellWeapon(o.uid); n++; });
     return { y, n };
-}
-function craftWeapon(id) {
-    const w = WEAPON_BY_ID[id];
-    const c = craftCost(w);
-    if (!c || !canPay(c.need, c.yen)) return null;
-    pay(c.need, c.yen);
-    return newWeapon(state, id);
 }
 
 // ---------- 編成 ----------
@@ -647,6 +640,8 @@ function win() {
         addGot('frag_' + r.el, rndInt(2, 4));
         if (chance(RAID_CORE)) addGot('core_' + r.el, 1);
         if (chance(RAID_WEAPON)) b.weapons.push('r_' + r.el);
+        const srW = WEAPONS.find((w) => w.how === 'raidsr' && w.el === r.el);
+        if (srW && deepOpen() && chance(RAID_SR)) b.weapons.push(srW.id);
         state.raids = state.raids.filter((x) => x.rid !== r.rid);
         state.stats.raids++;
         b.share = Math.min(1, r.mine / r.maxHp);
@@ -658,6 +653,8 @@ function win() {
         const bossW = WEAPONS.find((w) => w.how === 'boss' && w.gate === g);
         if (dropW && chance(DROP.weapon)) b.weapons.push(dropW.id);
         if (info.boss && bossW && chance(DROP.bossWeapon)) b.weapons.push(bossW.id);
+        const srW = WEAPONS.find((w) => w.how === 'sr' && w.gate === g);
+        if (info.boss && srW && chance(DROP.bossSR)) b.weapons.push(srW.id);
         if (chance(DROP.whet * (1 + friendPerk('whet')))) addGot('whet', 1);
         if (chance(DROP.awk * (1 + friendPerk('awk')))) addGot('awk', 1);
         if (info.deep && chance(DROP.deep)) addGot('deep', 1);

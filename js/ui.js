@@ -339,7 +339,7 @@ function prepCard(st) {
 }
 const itemIcon = (name) => `<span class="shop-ic">${icon(name)}</span>`;
 function renderShop() {
-    return `<h3 class="sub">薬局</h3>${prepCard(calcStats())}<h3 class="sub">鍛冶</h3>${renderSmith()}`;
+    return `<h3 class="sub">薬局</h3>${prepCard(calcStats())}`;
 }
 
 // ---------- アカウント ----------
@@ -482,26 +482,6 @@ function renderBoard() {
     return html;
 }
 
-// ---------- 鍛冶 ----------
-function renderSmith() {
-    let html = `<div class="card"><h3>${icon('hammer')}<span>鍛冶</span></h3><p class="muted">ゲートの素材から武器を作ります。武器を強くするのは持ち物の武器から。</p></div><div class="list">`;
-    let shown = 0;
-    CRAFTABLE.forEach((w) => {
-        const visible = w.how === 'craft' ? state.cleared[w.gate] >= 1 : deepOpen();
-        if (!visible) return;
-        shown++;
-        const c = craftCost(w);
-        const owned = state.weapons.filter((o) => o.id === w.id).length;
-        html += `<div class="card craft" data-key="c-${w.id}">
-            <div class="craft-head">${weaponArt(w.id)}<div><b>${esc(w.name)}</b> ${rarTag(w.rar)}<small>${elMark(w.el, 'sm')}${W_TYPES[w.type].name}・攻撃 ${fmt(w.atk)}・${w.skills.map((s) => SKILL_KINDS[s.kind].name).join('・')}${owned ? `・${owned} 本` : ''}</small></div></div>
-            ${costChips(c.need, c.yen)}
-            <button class="btn primary" data-act="craft" data-id="${w.id}" ${canPay(c.need, c.yen) ? '' : 'disabled'}>${icon('hammer')}<span>作る</span></button>
-        </div>`;
-    });
-    html += '</div>';
-    if (!shown) html += '<p class="empty">ゲートの 1 階を越えると、作れる武器が増えます</p>';
-    return html;
-}
 
 // ---------- 持ち物 ----------
 const RAR_ORDER = { SSR: 4, SR: 3, R: 2, N: 1 };
@@ -523,10 +503,10 @@ function renderBag() {
 
 // ---------- 図鑑 ----------
 // 手に入る場所ごとに分けて並べる
-function dexSource(w) { return w.how === 'raid' ? 'raid' : w.how === 'final' || w.how === 'craft' ? 'craft' : 'g' + w.gate; }
+function dexSource(w) { return w.how === 'raid' || w.how === 'raidsr' ? 'raid' : 'g' + w.gate; }
 function renderDex() {
     const got = Object.keys(state.dex).length;
-    const groups = [...GATES.map((g, i) => ['g' + i, g.name]), ['raid', '緊急討伐'], ['craft', '鍛冶']];
+    const groups = [...GATES.map((g, i) => ['g' + i, g.name]), ['raid', '緊急討伐']];
     const tile = (w) => (state.dex[w.id]
         ? `<div class="tile dex">${weaponArt(w.id)}<span>${esc(w.name)}</span>${rarTag(w.rar)}</div>`
         : `<div class="tile dex unknown">${weaponArt(w.id, 'shadow')}<span>？</span></div>`);
@@ -809,8 +789,6 @@ function renderItemDialog() {
     const it = ITEM_BY_ID[itemId], n = have(itemId), p = sellPrice(itemId);
     const uses = [];
     WEAPONS.forEach((w) => {
-        const c = craftCost(w);
-        if (c && c.need[itemId]) uses.push(`${w.name}を作る`);
         if ([0, 1, 2, 3].some((s) => uncapCost(w, s).need[itemId]) && state.dex[w.id]) uses.push(`${w.name}の上限解放`);
     });
     if (it.exp) uses.push(`武器の経験 ${fmt(it.exp)}`);
@@ -1107,7 +1085,6 @@ function onAct(btn) {
         case 'buymed': { const n = buyMed(Number(btn.dataset.n)); if (n) toast(`薬局で回復薬を ${n} 本買った`); break; }
         case 'deepconv': if (convertDeep()) toast('素質 +1', 'good'); break;
         case 'breset': if (confirm('訓練をすべてやり直します。素質はすべて戻ります。よろしいですか？')) { resetBoard(); boardSel = null; } break;
-        case 'craft': { const w = craftWeapon(id); if (w) toast(`${esc(WEAPON_BY_ID[id].name)}を作った`, 'good'); break; }
         case 'breakup':
             if (!confirm(`${PEOPLE[btn.dataset.who].name}さんと別れます。よろしいですか？`)) return;
             breakUp(btn.dataset.who); scrollChatEnd(); break;

@@ -89,6 +89,7 @@ const DROP = {
     bossRare: 0.06,  // 5 階を越えたとき: 超レアの素材
     weapon: 0.08,    // クエストごと: 道中の武器
     bossWeapon: 0.2, // 5 階を越えたとき: 主の武器
+    bossSR: 0.05,    // 5 階を越えたとき: 主のまれな武器
     whet: 0.05,      // クエストごと: 砥石
     awk: 0.05,       // クエストごと: 覚醒の欠片
     deep: 0.35,      // 深層のクエストごと: 深層の結晶
@@ -128,6 +129,7 @@ const RAID_HP_MUL = 20;
 const RAID_ATK_MUL = 1.3;
 const RAID_CORE = 0.12;       // 核が出る確率
 const RAID_WEAPON = 0.04;     // 武器が出る確率
+const RAID_SR = 0.012;        // 深淵を越えたあと、最強の武器が出る確率
 
 // ---------- 素材 ----------
 const ITEMS = [];
@@ -184,53 +186,53 @@ const STAR_MAX_LV = [20, 40, 60, 80, 100];
 const W_LV_GROWTH = 0.05;
 
 // [id, 名前, 種類, 属性, 珍しさ, 強さの段, 手に入れ方]
-// 手に入れ方: 'drop:g' ゲート g の道中、'boss:g' ゲート g の 5 階、'craft:g' 鍛冶、'raid' レイド、'final' 鍛冶（核）
+// 手に入れ方: 'drop:g' ゲート g の道中、'boss:g' と 'sr:g' ゲート g の 5 階、'raid' レイド、'raidsr' 深淵を越えたあとのレイド
 const WEAPON_ROWS = [
     ['pipe', '鉄パイプ', 'blunt', 'earth', 'N', 0, 'drop:0'],
     ['sign', '道路標識', 'axe', 'earth', 'R', 0.6, 'boss:0'],
-    ['leyhammer', '地脈の大槌', 'blunt', 'earth', 'SR', 1.4, 'craft:0'],
+    ['leyhammer', '地脈の大槌', 'blunt', 'earth', 'SR', 1.4, 'sr:0'],
     ['cutter', '錆びたカッター', 'dagger', 'dark', 'N', 1, 'drop:1'],
     ['shinai', '黒い竹刀', 'katana', 'dark', 'R', 1.6, 'boss:1'],
-    ['shadowblade', '影縫いの刀', 'katana', 'dark', 'SR', 2.4, 'craft:1'],
+    ['shadowblade', '影縫いの刀', 'katana', 'dark', 'SR', 2.4, 'sr:1'],
     ['pole', '物干し竿', 'spear', 'water', 'N', 2, 'drop:2'],
     ['rod', '釣り竿の杖', 'staff', 'water', 'R', 2.6, 'boss:2'],
-    ['streamspear', '清流の槍', 'spear', 'water', 'SR', 3.4, 'craft:2'],
+    ['streamspear', '清流の槍', 'spear', 'water', 'SR', 3.4, 'sr:2'],
     ['sling', 'スリングショット', 'bow', 'wind', 'N', 3, 'drop:3'],
     ['windknife', '風切りナイフ', 'dagger', 'wind', 'R', 3.6, 'boss:3'],
-    ['galebow', '疾風の弓', 'bow', 'wind', 'SR', 4.4, 'craft:3'],
+    ['galebow', '疾風の弓', 'bow', 'wind', 'SR', 4.4, 'sr:3'],
     ['girder', '鉄骨', 'axe', 'fire', 'N', 4, 'drop:4'],
     ['knuckle', '火打ちの拳鍔', 'fist', 'fire', 'R', 4.6, 'boss:4'],
-    ['moltensword', '溶鉄の大剣', 'sword', 'fire', 'SR', 5.4, 'craft:4'],
+    ['moltensword', '溶鉄の大剣', 'sword', 'fire', 'SR', 5.4, 'sr:4'],
     ['baton', '光る警棒', 'blunt', 'light', 'N', 5, 'drop:5'],
     ['lightgun', '聖光の銃', 'gun', 'light', 'R', 5.6, 'boss:5'],
-    ['angelsword', '像の剣', 'sword', 'light', 'SR', 6.4, 'craft:5'],
+    ['angelsword', '像の剣', 'sword', 'light', 'SR', 6.4, 'sr:5'],
     ['anchor', '錨', 'axe', 'water', 'N', 6, 'drop:6'],
     ['harpoon', '銛', 'spear', 'water', 'R', 6.6, 'boss:6'],
-    ['trident', '海神の三叉槍', 'spear', 'water', 'SR', 7.4, 'craft:6'],
+    ['trident', '海神の三叉槍', 'spear', 'water', 'SR', 7.4, 'sr:6'],
     ['pickaxe', 'つるはし', 'axe', 'earth', 'N', 7, 'drop:7'],
     ['diamondfist', '金剛の拳', 'fist', 'earth', 'R', 7.6, 'boss:7'],
-    ['deepsword', '地底の大剣', 'sword', 'earth', 'SR', 8.4, 'craft:7'],
+    ['deepsword', '地底の大剣', 'sword', 'earth', 'SR', 8.4, 'sr:7'],
     ['claw', '炎獣の爪', 'fist', 'fire', 'N', 8, 'drop:8'],
     ['dragonbow', '竜骨の弓', 'bow', 'fire', 'R', 8.6, 'boss:8'],
-    ['bloodkatana', '竜血の刀', 'katana', 'fire', 'SR', 9.4, 'craft:8'],
+    ['bloodkatana', '竜血の刀', 'katana', 'fire', 'SR', 9.4, 'sr:8'],
     ['stormstaff', '雷雲の杖', 'staff', 'wind', 'N', 9, 'drop:9'],
     ['skygun', '天の鉄の銃', 'gun', 'wind', 'R', 9.6, 'boss:9'],
-    ['skysword', '天空の剣', 'sword', 'wind', 'SR', 10.4, 'craft:9'],
+    ['skysword', '天空の剣', 'sword', 'wind', 'SR', 10.4, 'sr:9'],
     ['voiddagger', '虚ろの短剣', 'dagger', 'dark', 'N', 10, 'drop:10'],
     ['abyssstaff', '深淵の杖', 'staff', 'dark', 'R', 10.6, 'boss:10'],
-    ['abyssscythe', '深淵の大鎌', 'scythe', 'dark', 'SR', 11.4, 'craft:10'],
+    ['abyssscythe', '深淵の大鎌', 'scythe', 'dark', 'SR', 11.4, 'sr:10'],
     ['r_fire', '紅蓮の大剣', 'sword', 'fire', 'SSR', 7, 'raid'],
     ['r_water', '深海の槍', 'spear', 'water', 'SSR', 7, 'raid'],
     ['r_earth', '山喰いの斧', 'axe', 'earth', 'SSR', 7, 'raid'],
     ['r_wind', '嵐の弓', 'bow', 'wind', 'SSR', 7, 'raid'],
     ['r_light', '光輪の剣', 'sword', 'light', 'SSR', 7, 'raid'],
     ['r_dark', '夜竜の刀', 'katana', 'dark', 'SSR', 7, 'raid'],
-    ['f_fire', '炎帝の剣', 'sword', 'fire', 'SSR', 12, 'final'],
-    ['f_water', '水神の杖', 'staff', 'water', 'SSR', 12, 'final'],
-    ['f_earth', '地母神の斧', 'axe', 'earth', 'SSR', 12, 'final'],
-    ['f_wind', '風神の弓', 'bow', 'wind', 'SSR', 12, 'final'],
-    ['f_light', '天帝の剣', 'sword', 'light', 'SSR', 12, 'final'],
-    ['f_dark', '冥王の鎌', 'scythe', 'dark', 'SSR', 12, 'final'],
+    ['f_fire', '炎帝の剣', 'sword', 'fire', 'SSR', 12, 'raidsr'],
+    ['f_water', '水神の杖', 'staff', 'water', 'SSR', 12, 'raidsr'],
+    ['f_earth', '地母神の斧', 'axe', 'earth', 'SSR', 12, 'raidsr'],
+    ['f_wind', '風神の弓', 'bow', 'wind', 'SSR', 12, 'raidsr'],
+    ['f_light', '天帝の剣', 'sword', 'light', 'SSR', 12, 'raidsr'],
+    ['f_dark', '冥王の鎌', 'scythe', 'dark', 'SSR', 12, 'raidsr'],
 ];
 const WEAPONS = WEAPON_ROWS.map(([id, name, type, el, rar, tier, src]) => {
     const R = W_RARITY[rar];
@@ -271,16 +273,6 @@ function uncapCost(w, star) {
     return { need, yen: yen * 3 };
 }
 
-// 鍛冶で作る武器の材料
-function craftCost(w) {
-    if (w.how === 'craft') {
-        const g = w.gate;
-        return { need: { [matId(g, 0)]: 20, [matId(g, 1)]: 10, [matId(g, 2)]: 3, [matId(g, 3)]: 1 }, yen: Math.round(500 * Math.pow(1.5, g)) };
-    }
-    if (w.how === 'final') return { need: { ['core_' + w.el]: 10, ['frag_' + w.el]: 150, deep: 30, g10b: 3 }, yen: 3000000 };
-    return null;
-}
-const CRAFTABLE = WEAPONS.filter((w) => w.how === 'craft' || w.how === 'final');
 
 // ---------- 主人公 ----------
 // 素の強さ。戦って経験を積むと上がる
@@ -456,7 +448,7 @@ const STORY = {
     out0: [
         ['hayase', '本当に越えちゃったんですね……。今度、昇格試験を受けてみませんか。'],
         ['miyauchi', 'あんたが噂の新人かい。拾った素材、持ってきな。買い取るよ。'],
-        ['miyauchi', '売らずに鍛冶に回すって手もある。好きにしな。'],
+        ['miyauchi', '売らずに上限解放に回すって手もある。好きにしな。'],
     ],
     in1: [['kuga', '新人か。旧校舎は夜になると廊下が伸びる。迷ったら戻れ。'], ['kuga', '武器の属性はそろえとけ。ばらばらじゃ、ろくに力が乗らねえ。']],
     out1: [['kuga', 'あの怪を一人でか。お前、ランク以上に強いな。'], ['kanamura', '久我さんが言ってた新人さん？ 鍛冶師の鉄村だよ。武器のことなら任せて。']],

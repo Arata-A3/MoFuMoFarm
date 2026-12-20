@@ -320,10 +320,6 @@ h3.sub { font-size: 13px; color: var(--muted); margin: 14px 0 6px; font-weight: 
 .btn-row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 
 /* 鍛冶 */
-.craft-head { display: flex; gap: 10px; align-items: center; }
-.craft-head > div { display: flex; flex-direction: column; gap: 2px; }
-.craft-head small { color: var(--muted); font-size: 12px; display: flex; align-items: center; gap: 3px; flex-wrap: wrap; }
-.craft .btn { align-self: flex-end; }
 
 /* 素材 */
 .chip { display: inline-flex; align-items: center; gap: 3px; font-size: 12px; background: var(--panel2); border-radius: 99px; padding: 1px 8px 1px 2px; white-space: nowrap; border: 1.5px solid transparent; }

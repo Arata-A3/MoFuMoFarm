@@ -158,7 +158,7 @@ test('データ: 素材・武器・目標・物語が食い違わない', async 
         GATES.forEach((g, i) => { [0, 1, 2, 3].forEach(k => ok(ITEM_BY_ID[matId(i, k)], g.name + ' の素材')); g.enemies.forEach(([n, s]) => ok(s, n)); });
         WEAPONS.forEach(w => { ok(W_TYPES[w.type], w.id + ' の種類'); ok(EL_BY_ID[w.el], w.id + ' の属性'); ok(W_RARITY[w.rar], w.id + ' の珍しさ'); w.skills.forEach(s => ok(SKILL_KINDS[s.kind], w.id + ' のスキル'));
             for (let s = 0; s < STAR_MAX; s++) Object.keys(uncapCost(w, s).need).forEach(id => ok(ITEM_BY_ID[id], w.id + ' の上限解放 ' + id)); });
-        CRAFTABLE.forEach(w => Object.keys(craftCost(w).need).forEach(id => ok(ITEM_BY_ID[id], w.id + ' の材料 ' + id)));
+        WEAPONS.forEach(w => ok(['drop', 'boss', 'sr', 'raid', 'raidsr'].includes(w.how), w.id + ' の手に入れ方'));
         GOALS.forEach(g => Object.keys(g.reward).forEach(k => ok(k === 'yen' || ITEM_BY_ID[k], g.id + ' の報酬 ' + k)));
         Object.values(STORY).flat().forEach(([who]) => ok(PEOPLE[who], '物語の人 ' + who));
         ABILITIES.forEach(a => ok(a.id === 'slash' || ABIL_NODE[a.id], a.id + ' が盤にある'));
@@ -469,16 +469,10 @@ test('経験・能力の盤: 経験で点が増え、となりのマスから好
     `);
 });
 
-test('鍛冶と目標: 素材で武器を作り、目標の報酬を受け取れる', async () => {
+test('メッセージと目標: 依頼が届き、目標の報酬を受け取れる', async () => {
     await open();
     await run(`
-        state.cleared[0] = 1; state.yen = 1e9;
-        const w = CRAFTABLE.find(x => x.how === 'craft' && x.gate === 0);
-        Object.entries(craftCost(w).need).forEach(([id, n]) => give(id, n));
-        openApp('shop');
-        const n0 = state.weapons.length;
-        document.querySelector('[data-act=craft][data-id=' + w.id + ']').click();
-        eq(state.weapons.length, n0 + 1, '作った');
+        state.yen = 1e9;
         state.lv = 100; state.story.reg = true; state.chat = {};
         eq(chatTick(Date.now()).join(), 'hayase', '出会った人からあいさつが届く');
         openApp('msg'); ok(document.querySelector('[data-act=thread][data-id=hayase] .badge'), '読んでいない数'); document.querySelector('[data-act=thread][data-id=hayase]').click();
@@ -729,6 +723,20 @@ test('戦い: 敵の個性と主の怒りが動く', async () => {
     `);
 });
 
+test('落とし物: 主はまれな武器を、深淵のあとのレイドは最強の武器を落とす', async () => {
+    await open();
+    await run(`
+        ${STRONG}
+        const keep = DROP.bossSR; DROP.bossSR = 1;
+        state.cleared[0] = FLOORS - 1; startQuest({ kind: 'gate', g: 0, f: FLOORS });
+        ${winOnce}
+        const sr = WEAPONS.find(w => w.how === 'sr' && w.gate === 0);
+        ok(battle.over === 'win' && battle.weapons.includes(sr.id), '主がまれな武器を落とす');
+        DROP.bossSR = keep; closeBattle();
+        ok(!document.querySelector('[data-act=craft]'), '鍛冶はない');
+    `);
+});
+
 test('世界: 回復薬の支給と薬局、救護班の治療費、買取の相場', async () => {
     await open();
     await run(`
@@ -936,7 +944,6 @@ if (process.env.SIM) {
                 const g = grid(); g.main = ws[0].uid; g.subs = ws.slice(1, slotsNow()).map(w => w.uid);
                 if (typeof buySlot === 'function') buySlot();
                 for (const w of gridWeapons()) { for (const ms of MS_IDS) feedStones(w.uid, ms, 9999); uncapWeapon(w.uid); }
-                CRAFTABLE.forEach(w => { if (w.how === 'craft' && !state.weapons.some(o => o.id === w.id)) craftWeapon(w.id); });
                 for (;;) { const c = BOARD.filter(n => nodeCanTake(n.key)).sort((a, b) => a.cost - b.cost)[0]; if (!c || !takeNode(c.key)) break; }
             };
             const next = () => { let b = null; state.cleared.forEach((c, g) => { if (c < FLOORS) { const d = gateD(g, c + 1); if (!b || d < b.d) b = { kind: 'gate', g, f: c + 1, d }; } }); return b; };
