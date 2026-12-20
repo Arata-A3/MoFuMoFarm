@@ -766,31 +766,24 @@ test('特別な場所: 属性の修行場は、ゲートを越えると開き、
     `);
 });
 
-test('特別な場所: 試練の塔は 1 階ずつ上り、節目の階でごほうびが出る', async () => {
+test('深層: 節目の階を初めて越えるとごほうびが出る', async () => {
     await open();
     await run(`
         ${STRONG}
-        ok(!startQuest({ kind: 'tower', n: 1 }), 'まだ入れない');
-        state.cleared[0] = state.cleared[1] = state.cleared[2] = FLOORS; openApp('map');
-        document.querySelector('[data-act=gate][data-id=tower]').click();
-        ok(document.querySelector('.sheet').textContent.includes('試練の塔'), '塔のカード');
-        ok(!startQuest({ kind: 'tower', n: 2 }), '先の階には飛べない');
-        document.querySelector('.go[data-act=tower]').click();
-        eq(battle.waves, 1, '敵は 1 体');
-        ${winOnce}
-        eq(state.towerMax, 1, '最高の階を覚える'); full = true; renderAll();
-        document.querySelector('[data-act=nextfloor]').click(); eq(battle.q.n, 2, '次の階へ');
-        closeBattle(); state.towerMax = TOWER_EVERY - 1;
+        state.cleared = GATES.map(() => FLOORS); openApp('map');
+        openGate = 'deep'; renderAll();
+        ok(document.querySelector('.sheet .reward-next').textContent.includes(DEEP_EVERY + ' 階のごほうび'), '次の節目のごほうび');
+        state.deepMax = DEEP_EVERY - 1;
         const wh0 = have('whet');
-        startQuest({ kind: 'tower', n: TOWER_EVERY }); battle.php = battle.pmax = 1e12; battle.st.atk = 1e9;
-        ok(battle.enemy.boss, '節目の階は主');
+        startQuest({ kind: 'deep', n: DEEP_EVERY }); battle.php = battle.pmax = 1e15; battle.st.atk = 1e12;
         { ${winOnce} }
         ok(battle.reward && have('whet') > wh0 && battle.gear.some(g => g.kind === 'charm'), '節目のごほうび');
-        closeBattle(); state.towerMax = TOWER_EVERY;
-        startQuest({ kind: 'tower', n: TOWER_EVERY }); battle.php = battle.pmax = 1e12; battle.st.atk = 1e9;
+        eq(state.deepMax, DEEP_EVERY, '最高の階を覚える'); closeBattle();
+        startQuest({ kind: 'deep', n: DEEP_EVERY }); battle.php = battle.pmax = 1e15; battle.st.atk = 1e12;
         { ${winOnce} }
         ok(!battle.reward, 'ごほうびは初めての 1 回だけ'); closeBattle();
-        eq(mergeState(JSON.parse(JSON.stringify(state))).towerMax, TOWER_EVERY, '保存される');
+        const m = mergeState(JSON.parse(JSON.stringify({ ...state, towerMax: 30, sel: { kind: 'tower', n: 3 } })));
+        ok(!('towerMax' in m) && m.sel?.kind !== 'tower', '古い保存の塔は読み飛ばす');
     `);
 });
 
@@ -815,11 +808,11 @@ test('特別な場所: 宝物庫は鍵を使うと敵なしですぐ開き、選
         document.querySelector('.go[data-act=vault]').click(); eq(have('vkey'), 1, '続けて開けられる');
         eq(state.stats.vaults, 2, '開けた回数を数える'); eq(goalValue(GOAL_BY_ID.vault1), 2, '宝物庫の依頼が進む');
         eq(mergeState(JSON.parse(JSON.stringify(state))).stats.vaults, 2, '開けた回数は残る');
-        state.towerMax = 12; state.arena = 2; ok(goalReady(GOAL_BY_ID.tower10) && goalReady(GOAL_BY_ID.arena2) && !goalReady(GOAL_BY_ID.arena3), '塔と闘技場の依頼');
+        state.arena = 2; ok(goalReady(GOAL_BY_ID.arena2) && !goalReady(GOAL_BY_ID.arena3), '闘技場の依頼');
         GOALS.forEach((g) => { ok(CHAT[g.who].thanks[g.type] && GOAL_SAY[g.type] && GOAL_REPORT[g.type], g.type + ' の文がある'); });
-        state.cleared = GATES.map(() => 0); state.goals = {}; state.deepMax = 0; state.towerMax = 0; state.arena = 0;
+        state.cleared = GATES.map(() => 0); state.goals = {}; state.deepMax = 0; state.arena = 0;
         new Set(GOALS.map((g) => g.who)).forEach((who) => { const g = nextGoalFor(who); ok(!g || goalOpen(g), who + ' が開いていない場所の依頼を頼む'); });
-        ok(nextGoalFor('kuga') === null || !['deep', 'tower'].includes(nextGoalFor('kuga').type), '塔と深層は開く前に頼まない');
+        ok(nextGoalFor('kuga') === null || nextGoalFor('kuga').type !== 'deep', '深層は開く前に頼まない');
         const keep = { ...KEY_DROP }; KEY_DROP.quest = 1;
         startQuest({ kind: 'gate', g: 0, f: 1 });
         ${winOnce}
@@ -1060,7 +1053,7 @@ if (process.env.SHOTS) {
                     if (tag !== 'phone' && !['home', 'map', 'status'].includes(t)) continue;
                     if (t === 'board') await run(`boardSel = '1,3';`);
                     await run(`openApp('${t}'); if ('${t}' === 'map') { openGate = 3; renderAll(); }`); await sleep(150); await shot(`${tag}-${theme}-${t}`);
-                    if (t === 'map' && tag === 'phone') { await run(`openGate = 'train'; trainEl = 'water'; renderAll();`); await sleep(150); await shot(`${tag}-${theme}-train`); await run(`openGate = 'tower'; renderAll();`); await sleep(150); await shot(`${tag}-${theme}-tower`); await run(`give('vkey', 3); openGate = 'vault'; renderAll(); document.querySelector('.go[data-act=vault]')?.click(); renderAll();`); await sleep(150); await shot(`${tag}-${theme}-vault`); await run(`openGate = 'arena'; renderAll();`); await sleep(150); await shot(`${tag}-${theme}-arena`); }
+                    if (t === 'map' && tag === 'phone') { await run(`openGate = 'train'; trainEl = 'water'; renderAll();`); await sleep(150); await shot(`${tag}-${theme}-train`); await run(`give('vkey', 3); openGate = 'vault'; renderAll(); document.querySelector('.go[data-act=vault]')?.click(); renderAll();`); await sleep(150); await shot(`${tag}-${theme}-vault`); await run(`openGate = 'arena'; renderAll();`); await sleep(150); await shot(`${tag}-${theme}-arena`); }
                 }
                 if (tag === 'phone') { await run(`gainGear('armor', 'a3', 1); gainGear('armor', 'a0', 1); gainGear('charm', 'luck', 1); gainGear('charm', 'ward', 1); bagTab = 'grid'; openApp('bag'); openGear('armor');`); await sleep(150); await shot(`${tag}-${theme}-gear-armor`); await run(`openGear('charm');`); await sleep(150); await shot(`${tag}-${theme}-gear-charm`); await run(`$('gearDialog').close();`); }
                 if (tag === 'phone' || tag === 'small') for (const b of ['grid', 'weapons', 'items']) { await run(`bagTab = '${b}'; openApp('bag');`); await sleep(150); await shot(`${tag}-${theme}-bag-${b}`); }
@@ -1140,7 +1133,7 @@ test('試算: 同じ深さのふつうの階と比べた強さ', async () => {
         const rate = (q, pw, n) => {
             K = pw / base; let win = 0;
             for (let t = 0; t < n; t++) {
-                state.cleared = GATES.map(() => FLOORS); state.towerMax = 999; state.arena = ARENA.length; state.deepMax = 999; state.hurtAt = 0; battle = null;
+                state.cleared = GATES.map(() => FLOORS); state.arena = ARENA.length; state.deepMax = 999; state.hurtAt = 0; battle = null;
                 if (!startQuest(q)) return -1;
                 let g = 0; while (battle && !battle.over && g++ < 3000) autoStep();
                 if (battle && battle.over === 'win') win++;
@@ -1155,7 +1148,6 @@ test('試算: 同じ深さのふつうの階と比べた強さ', async () => {
             ['ゲート 6 の主', { kind: 'gate', g: 5, f: 5 }, gateD(5, 5), gateRec(5, 5)],
             ['ゲート 10 の主', { kind: 'gate', g: 9, f: 5 }, gateD(9, 5), gateRec(9, 5)],
             ...[1, 3, 5].map((lv) => ['修行場 ' + TRAIN_LVS[lv - 1].name, { kind: 'train', el: 'fire', lv }, TRAIN_LVS[lv - 1].d, trainRec(TRAIN_LVS[lv - 1])]),
-            ...[11, 20, 30, 40, 50].map((n) => ['塔 ' + n + ' 階', { kind: 'tower', n }, towerD(n), towerRec(n)]),
             ...ARENA.map((A, i) => ['闘技場 ' + A.name, { kind: 'arena', k: i + 1 }, A.d, arenaRec(A)]),
         ];
         const rows = ['名前: 要る戦力 / 同じ深さのふつうの階 / 倍率 / 今の目安の倍率'];

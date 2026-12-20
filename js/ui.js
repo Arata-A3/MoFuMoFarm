@@ -14,7 +14,7 @@ function fmtDur(sec) {
 
 let app = 'home';         // 開いているアプリ。home はホーム画面
 let full = false;         // 戦いの画面を大きく出しているか
-let openGate = null;      // マップで選んでいるゲート。深層は 'deep'、修行場は 'train'、塔は 'tower'、宝物庫は 'vault'、闘技場は 'arena'
+let openGate = null;      // マップで選んでいるゲート。深層は 'deep'、修行場は 'train'、宝物庫は 'vault'、闘技場は 'arena'
 let trainEl = 'fire';     // 修行場で選んでいる属性
 let bagTab = 'grid';
 const DIALOG_GUARD_MS = 400;
@@ -113,7 +113,6 @@ const arenaRec = (A) => Math.round(recPower(A.d) * ARENA_REC);
 const gateRec = (g, f) => Math.round(recPower(gateD(g, f)) * (f === FLOORS ? BOSS_REC : 1));
 const deepRec = (n) => Math.round(recPower(deepD(n)) * (n % 5 === 0 ? BOSS_REC : 1));
 const trainRec = (L) => Math.round(recPower(L.d) * BOSS_REC);
-const towerRec = (n) => Math.round(recPower(towerD(n)) * (n % TOWER_EVERY === 0 ? BOSS_REC : TOWER_REC));
 // 目安と比べた手ごたえ
 const tone = (pw, rec) => (pw >= rec ? 'ok' : pw >= rec * 0.75 ? 'near' : 'hard');
 
@@ -272,7 +271,6 @@ function resultPanel() {
     let next = '';
     if (q.kind === 'gate' && b.over === 'win' && q.f < FLOORS) next = `<button class="btn" data-act="nextfloor">${icon('arrow')}<span>${q.f + 1} 階へ</span></button>`;
     if (q.kind === 'train' && b.over === 'win' && trainOpen(q.lv + 1)) next = `<button class="btn" data-act="nextfloor">${icon('arrow')}<span>${TRAIN_LVS[q.lv].name}へ</span></button>`;
-    if (q.kind === 'tower' && b.over === 'win') next = `<button class="btn" data-act="nextfloor">${icon('arrow')}<span>${q.n + 1} 階へ</span></button>`;
     if (q.kind === 'deep' && b.over === 'win') next = `<button class="btn" data-act="nextfloor">${icon('arrow')}<span>${q.n + 1} 階へ</span></button>`;
     const again = questOpen(q) ? `<button class="btn primary" data-act="again">${icon('repeat')}<span>もう一度</span></button>` : '';
     return `${body}${s}<div class="acts">${again}${next}<button class="btn ghost" data-act="endbattle">${icon('close')}<span>閉じる</span></button></div>`;
@@ -323,16 +321,17 @@ function cityMap(pw) {
 function gateSheet(pw) {
     const warn = [state.debt ? `<span class="chip lack">ツケ ${yen(state.debt)}</span>` : '', injuryNow() > 0 ? `<span class="chip lack">けが 体力 -${Math.round(injuryNow() * 100)}%・${fmtDur(injuryLeftSec())}</span>` : ''].join('');
     if (openGate === 'train') return trainSheet(pw, warn);
-    if (openGate === 'tower') return towerSheet(pw, warn);
     if (openGate === 'vault') return vaultSheet();
     if (openGate === 'arena') return arenaSheet(pw, warn);
     if (openGate === 'deep') {
         const n = state.deepMax + 1;
         const fl = [Math.max(1, n - 1), n].filter((v, i, a) => a.indexOf(v) === i);
+        const m = Math.ceil(n / DEEP_EVERY) * DEEP_EVERY, r = deepReward(m);
         return `<div class="sheet" data-key="sheet-deep">
             <div class="sheet-head">${elMark('dark')}<b>深層</b><span class="gprog">${state.deepMax} 階まで</span></div>
             <div class="floors">${fl.map((f) => `<button class="floor t-${tone(pw, deepRec(f))}" data-act="deep" data-n="${f}"><b>${f}</b></button>`).join('')}</div>
-            <p class="muted">深淵の底から、さらに下へ続く道。対策室もどこまで続くか知らず、下りた階は探索者の記録として残る。5 階ごとに主が出る。</p>
+            <p class="reward-next">${icon('gift')}<span>${m} 階のごほうび ${fmt(r.yen)} 円・${esc(ITEM_BY_ID.whet.name)} ${r.whet}・${esc(ITEM_BY_ID.awk.name)} ${r.awk}・お守り</span></p>
+            <p class="muted">深淵の底から、さらに下へ続く道。対策室もどこまで続くか知らず、下りた階は探索者の記録として残る。5 階ごとに主が出て、${DEEP_EVERY} 階ごとの節目を越えると対策室から報奨が出る。</p>
             ${warn ? `<div class="uses">${warn}</div>` : ''}
             <button class="btn primary go" data-act="deep" data-n="${n}">${icon('play')}<span>${n} 階へ出発</span><small class="rec t-${tone(pw, deepRec(n))}">目安 ${fmt(deepRec(n))}</small></button></div>`;
     }
@@ -364,23 +363,9 @@ function trainSheet(pw, warn) {
             return `<button class="floor t-${tone(pw, trainRec(x))} ${lv <= done ? 'done' : ''}" data-act="train" data-el="${el}" data-lv="${lv}" ${ok ? '' : 'disabled'} aria-label="${x.name}"><b>${lv}</b>${lv <= done ? icon('check') : ''}</button>`;
         }).join('')}</div>
         <div class="drops">${armors.map((a) => `<span class="drop">${armorArt(a.id, 'sm')}<b>${esc(a.name)}</b></span>`).join('')}${tW ? `<span class="drop">${weaponArt(tW.id, state.dex[tW.id] ? 'sm' : 'sm shadow')}<b>${state.dex[tW.id] ? esc(tW.name) : '三段から'}</b></span>` : ''}</div>
-        <p class="muted">対策室が訓練のために残している小さなゲート。${EL_BY_ID[el].name}の敵だけが出て、最後に番人が待つ。${lock ? `ゲートを ${lock.open} か所越えると${lock.name}が開く。` : ''}</p>
+        <p class="muted">対策室が封鎖して見張っている小さなゲート。中は浅く、許可を受けた探索者だけが訓練に入れる。${EL_BY_ID[el].name}の敵だけが出て、最後に番人が待つ。${lock ? `ゲートを ${lock.open} か所越えると${lock.name}が開く。` : ''}</p>
         ${warn ? `<div class="uses">${warn}</div>` : ''}
         <button class="btn primary go" data-act="train" data-el="${el}" data-lv="${nl}">${icon('play')}<span>${L.name}へ出発</span><small class="rec t-${tone(pw, trainRec(L))}">目安 ${fmt(trainRec(L))}</small></button></div>`;
-}
-// 試練の塔のカード。前の階と次の階、次の節目のごほうび
-function towerSheet(pw, warn) {
-    const n = state.towerMax + 1;
-    const fl = [Math.max(1, n - 1), n].filter((v, i, a) => a.indexOf(v) === i);
-    const m = Math.ceil(n / TOWER_EVERY) * TOWER_EVERY, r = towerReward(m);
-    const g = GATES[towerGate(n)];
-    return `<div class="sheet" data-key="sheet-tower">
-        <div class="sheet-head">${icon('flag')}<b>試練の塔</b><span class="gprog">${state.towerMax} 階まで</span></div>
-        <div class="floors">${fl.map((f) => `<button class="floor t-${tone(pw, towerRec(f))} ${f % TOWER_EVERY === 0 ? 'bossf' : ''}" data-act="tower" data-n="${f}"><b>${f}</b></button>`).join('')}</div>
-        <p class="tower-next">${icon('gift')}<span>${m} 階のごほうび ${fmt(r.yen)} 円・${esc(ITEM_BY_ID.whet.name)} ${r.whet}・${esc(ITEM_BY_ID.awk.name)} ${r.awk}・お守り</span></p>
-        <p class="muted">街外れの古い電波塔がゲートになったもの。階ごとにほかのゲートとつながり、敵は 1 体ずつ出る。${TOWER_EVERY} 階ごとに主が待ち、越えると対策室から報奨が出る。${n} 階は${elMark(g.el, 'sm')}${esc(g.name)}の敵。</p>
-        ${warn ? `<div class="uses">${warn}</div>` : ''}
-        <button class="btn primary go" data-act="tower" data-n="${n}">${icon('play')}<span>${n} 階へ出発</span><small class="rec t-${tone(pw, towerRec(n))}">目安 ${fmt(towerRec(n))}</small></button></div>`;
 }
 // 宝物庫のカード。ゲートを選び、鍵の数と出るものを見る
 let vaultG = null, vaultLast = null; // 選んでいるゲートと、最後に開けた中身
@@ -409,15 +394,14 @@ function arenaSheet(pw, warn) {
             return `<button class="floor t-${tone(pw, arenaRec(x))} ${n <= state.arena ? 'done' : ''} ${n === k ? 'cur' : ''}" data-act="arenak" data-id="${n}" ${arenaOpen(n) ? '' : 'disabled'} aria-label="${x.name}"><b>${n}</b>${n <= state.arena ? icon('check') : ''}</button>`;
         }).join('')}</div>
         <ol class="fighters">${A.fighters.map(([name, shape, el, trait], i) => `<li>${elMark(el, 'sm')}<b>${esc(name)}</b>${i === A.fighters.length - 1 ? '<span class="tag">王者</span>' : ''}<span class="tag trait">${TRAITS[trait].name}</span></li>`).join('')}</ol>
-        <p class="tower-next">${icon('gift')}<span>${k <= state.arena ? '優勝ずみ。勝ち抜くたびに円と魔石' : `初めての優勝で ${fmt(r.yen)} 円・${esc(ITEM_BY_ID.whet.name)} ${r.whet}・${esc(ITEM_BY_ID.awk.name)} ${r.awk}・お守り`}</span></p>
-        <p class="muted">廃競技場にできたゲート。名の知れた怪物たちの影が選手として現れ、探索者が腕を競う。勝ち抜き戦の決まりで ${A.fighters.length} 体と続けて戦い、途中で体力は戻らない。${lock ? `ゲートを ${lock.open} か所越えると${lock.name}が開く。` : ''}</p>
+        <p class="reward-next">${icon('gift')}<span>${k <= state.arena ? '優勝ずみ。勝ち抜くたびに円と魔石' : `初めての優勝で ${fmt(r.yen)} 円・${esc(ITEM_BY_ID.whet.name)} ${r.whet}・${esc(ITEM_BY_ID.awk.name)} ${r.awk}・お守り`}</span></p>
+        <p class="muted">対策室の目が届かない廃競技場で、探索者くずれの組合が開く非公認の興行。ゲートで捕らえた名の知れた怪物が選手として檻から放たれ、観客が勝ち負けに賭ける。勝ち抜き戦の決まりで ${A.fighters.length} 体と続けて戦い、途中で体力は戻らない。${lock ? `ゲートを ${lock.open} か所越えると${lock.name}が開く。` : ''}</p>
         ${warn ? `<div class="uses">${warn}</div>` : ''}
         <button class="btn primary go" data-act="arena" data-id="${k}">${icon('play')}<span>${A.name}に出る</span><small class="rec t-${tone(pw, arenaRec(A))}">目安 ${fmt(arenaRec(A))}</small></button></div>`;
 }
 // 地図の下の、特別な場所の札
 const SPOTS = [
     { id: 'train', name: '属性の修行場', short: '修行場', icon: 'star', open: () => trainOpen(1) },
-    { id: 'tower', name: '試練の塔', icon: 'flag', open: () => towerOpen() },
     { id: 'vault', name: '宝物庫', icon: 'gift', open: () => vaultOpen() },
     { id: 'arena', name: '闘技場', icon: 'sword', open: () => arenaOpen(1) },
 ];
@@ -577,7 +561,7 @@ function renderGearDialog() {
         const sub = armor ? `Lv ${state.armors[x.id].lv}・守り ${pct(armorDefAt(x, state.armors[x.id].lv))}` : `Lv ${charmLv(x.id)}`;
         return `<button class="wtile gear ${sel ? 'sel' : ''}" data-act="gearpick" data-id="${x.id}" data-key="g-${x.id}">${armor ? armorArt(x.id) : charmArt(x.id)}${armor ? elMark(x.el, 'corner') : ''}<span class="wname">${esc(x.name)}</span><span class="wlv">${sub}</span>${sel ? '<span class="slot-tag">付けている</span>' : ''}</button>`;
     }).join('');
-    const empty = armor ? '防具はダンジョンの敵がまれに落とします。主ほど落としやすい。属性の修行場の報酬にもなります。' : 'お守りは敵がまれに落とします。レイドの大物ほど落としやすい。修行場・試練の塔・闘技場の報酬にもなります。';
+    const empty = armor ? '防具はダンジョンの敵がまれに落とします。主ほど落としやすい。属性の修行場の報酬にもなります。' : 'お守りは敵がまれに落とします。レイドの大物ほど落としやすい。修行場・深層の節目・闘技場の報酬にもなります。';
     const html = `${dlgHead(armor ? '防具' : 'お守り')}
     <div class="dlg-body">
         ${top}
@@ -713,7 +697,6 @@ const GOAL_SAY = {
     play: (n) => `あと ${n} 時間、ずっと一緒にいてくれる？ 探索してるあいだ、ずっと見てるから。`,
     board: (n) => `訓練で素質を ${n} 個伸ばしたら、ぜひ教えてください。成長の章を書きたいのです。`,
     fame: (n) => `世間で ${HUNTER_RANKS[n]} ランク級だと噂されるようになったら、特集を組ませてください。`,
-    tower: (n) => `試練の塔の ${n} 階まで登ってみろ。`,
     arena: (n) => `闘技場の${ARENA[n - 1].name}で優勝するところ、見てみたいです！`,
     vault: (n) => `宝物庫を ${n} 回開けたら、中身の話を聞かせとくれ。`,
 };
@@ -734,7 +717,6 @@ const GOAL_REPORT = {
     play: (n) => `探索を ${n} 時間続けたよ。`,
     board: (n) => `訓練で素質を ${n} 個伸ばしました。`,
     fame: () => '特集の件、そろそろどうでしょう。',
-    tower: (n) => `試練の塔の ${n} 階まで登りました。`,
     arena: (n) => `闘技場の${ARENA[n - 1].name}で優勝しました。`,
     vault: (n) => `宝物庫を ${n} 回開けました。`,
 };
@@ -817,7 +799,7 @@ function renderGoals() {
 
 // 遊んだ記録
 const renderRecords = () => `<h3 class="sub">記録</h3><dl class="statl card">
-    <dt>倒した敵</dt><dd>${fmt(state.stats.kills)}</dd><dt>クリア</dt><dd>${fmt(state.stats.stages)}</dd><dt>レイド</dt><dd>${fmt(state.stats.raids)}</dd><dt>レア</dt><dd>${fmt(state.stats.rare)}</dd><dt>試練の塔</dt><dd>${state.towerMax ? `${fmt(state.towerMax)} 階` : 'まだ'}</dd><dt>闘技場</dt><dd>${state.arena ? `${ARENA[state.arena - 1].name}で優勝` : 'まだ'}</dd><dt>宝物庫</dt><dd>${fmt(state.stats.vaults)} 回</dd><dt>遊んだ時間</dt><dd>${fmtDur(state.stats.playSec)}</dd></dl>`;
+    <dt>倒した敵</dt><dd>${fmt(state.stats.kills)}</dd><dt>クリア</dt><dd>${fmt(state.stats.stages)}</dd><dt>レイド</dt><dd>${fmt(state.stats.raids)}</dd><dt>レア</dt><dd>${fmt(state.stats.rare)}</dd><dt>闘技場</dt><dd>${state.arena ? `${ARENA[state.arena - 1].name}で優勝` : 'まだ'}</dd><dt>宝物庫</dt><dd>${fmt(state.stats.vaults)} 回</dd><dt>遊んだ時間</dt><dd>${fmtDur(state.stats.playSec)}</dd></dl>`;
 
 // ---------- ホーム ----------
 // スマホのアプリ。色は本物のアプリのようにアプリごとに変える
@@ -1218,7 +1200,6 @@ function onAct(btn) {
     let changed = true;
     switch (act) {
         case 'gate': openGate = id === 'deep' || SPOTS.some((s) => s.id === id) ? id : Number(id); changed = false; break;
-        case 'tower': startFrom({ kind: 'tower', n: Number(btn.dataset.n) }); break;
         case 'vault': {
             const r = openVault(Number(id));
             if (r) vaultLast = { ...r, seq: (vaultLast ? vaultLast.seq : 0) + 1 };

@@ -119,14 +119,10 @@ const TRAIN_MASTERS = {
 };
 const TRAIN_DROP = { armor: 0.12, charm: 0.06, weapon: 0.04, weaponLv: 3 };
 
-// ---------- 特別な場所: 試練の塔 ----------
-// 1 階に敵 1 体。階ごとにゲートが入れかわり、10 階ごとに主が出る。初めて越えた節目の階でごほうび
-const TOWER_OPEN = 3; // 開くのに要る、越えたゲートの数
-const TOWER_EVERY = 10;
-const towerD = (n) => 4 + n;
-const towerGate = (n) => (n - 1) % GATES.length;
-const TOWER_YEN = 0.4; // 1 体だけなので、稼ぎはクエストより少ない
-const towerReward = (n) => ({ yen: stageYen(towerD(n)) * 5, whet: 1 + Math.floor(n / 30), awk: 1 + Math.floor(n / 30) });
+// ---------- 深層の節目 ----------
+// 10 階ごとの節目を初めて越えたときのごほうび
+const DEEP_EVERY = 10;
+const deepReward = (n) => ({ yen: stageYen(deepD(n)) * 5, whet: 1 + Math.floor(n / 30), awk: 1 + Math.floor(n / 30) });
 
 // ---------- 特別な場所: 宝物庫 ----------
 // ゲートの奥に隠れた部屋で、そのゲートで生まれた素材が貯まっている。鍵はどのゲートの扉にも合う合鍵。
@@ -154,8 +150,7 @@ const ARENA_YEN = 3;   // 勝ち抜いたときの円と経験の倍率
 const ARENA_CHARM = 0.15;
 // 目安の戦力。同じ深さのふつうの階の何倍か。オートで戦わせた試算に合わせた
 const ARENA_REC = 2.6;  // 闘技場。選手 4 人と続けて戦い、体力が戻らない
-const BOSS_REC = 2.3;   // 主の出る階。ゲートと深層の主の階、修行場、塔の節目
-const TOWER_REC = 0.6;  // 塔のふつうの階。敵は 1 体だけ
+const BOSS_REC = 2.3;   // 主の出る階。ゲートと深層の主の階、修行場
 const arenaReward = (k) => ({ yen: stageYen(ARENA[k - 1].d) * 20, whet: k + 1, awk: k + 1 });
 
 // 敵の個性。形ごとに 1 つ
@@ -612,10 +607,9 @@ HUNTER_RANKS.forEach((r, n) => { if (n) GOALS.push({ id: 'fame' + n, title: `${r
 [3, 5, 8, 11, 13].forEach((n) => GOALS.push({ id: 'abil' + n, title: `能力を ${n} 個覚える`, type: 'abil', n, reward: { yen: 2000 * n * n, whet: n } }));
 [1, 5, 20, 50, 100, 300].forEach((n) => GOALS.push({ id: 'play' + n, title: `探索を ${n} 時間続ける`, type: 'play', n, reward: { yen: 3000 * n, awk: Math.ceil(n / 5) } }));
 [5, 10, 20, 35, 48].forEach((n) => GOALS.push({ id: 'board' + n, title: `訓練で素質を ${n} 個伸ばす`, type: 'board', n, reward: { yen: 1500 * n, whet: Math.ceil(n / 5) } }));
-[10, 20, 30, 50, 100].forEach((n) => GOALS.push({ id: 'tower' + n, title: `試練の塔 ${n} 階`, type: 'tower', n, reward: { yen: 2000 * n, awk: n / 5 } }));
 [1, 2, 3, 4, 5].forEach((n, i) => GOALS.push({ id: 'arena' + n, title: `闘技場の${ARENA[i].name}で優勝`, type: 'arena', n, reward: { yen: Math.round(5000 * Math.pow(3, i)), whet: 2 * n } }));
 [1, 5, 20, 50, 100].forEach((n) => GOALS.push({ id: 'vault' + n, title: `宝物庫を ${n} 回開ける`, type: 'vault', n, reward: { yen: 1000 * n, whet: Math.ceil(n / 5) } }));
-const GOAL_WHO = { power: 'hayase', gate: 'hayase', raid: 'shinomiya', deep: 'kuga', rare: 'miyauchi', arms: 'kanamura', uncap: 'kanamura', kill: 'hinata', fame: 'onodera', stage: 'haruno', sold: 'nanase', lv: 'himuro', abil: 'kirishima', play: 'amamiya', board: 'ayase', tower: 'kuga', arena: 'hinata', vault: 'miyauchi' };
+const GOAL_WHO = { power: 'hayase', gate: 'hayase', raid: 'shinomiya', deep: 'kuga', rare: 'miyauchi', arms: 'kanamura', uncap: 'kanamura', kill: 'hinata', fame: 'onodera', stage: 'haruno', sold: 'nanase', lv: 'himuro', abil: 'kirishima', play: 'amamiya', board: 'ayase', arena: 'hinata', vault: 'miyauchi' };
 GOALS.forEach((g) => { g.who = GOAL_WHO[g.type]; });
 const GOAL_BY_ID = Object.fromEntries(GOALS.map((g) => [g.id, g]));
 
@@ -650,7 +644,7 @@ const CHAT = {
     kuga: {
         meet: 'in1',
         greet: ['久我だ。連絡先、入れとけ。ゲートのことで分からないことがあれば聞け。', [['助かります。', 'おう。死ぬ前に聞けよ。'], ['先輩って呼んでいいですか。', '好きにしろ。……悪い気はしねえ。']]],
-        thanks: { deep: ['そこまで下りたか。やるじゃねえか。', '生きて戻ったな。それが一番だ。受け取れ。', '俺が若いころより早えな。'], tower: ['あの塔をそこまで登ったか。受け取れ。', '上の階の番人は手ごわかったろう。よくやった。', '俺の記録、もう抜かれそうだな。'] },
+        thanks: { deep: ['そこまで下りたか。やるじゃねえか。', '生きて戻ったな。それが一番だ。受け取れ。', '俺が若いころより早えな。'] },
         talks: [
             ['昔の相棒の話をしたことがあったか。……いや、また今度だ。', [['いつでも聞きます。', '……ああ。そのうちな。'], ['気になります。', '酒の席でならな。']]],
             ['飯はちゃんと食え。探索は体が資本だ。', [['先輩も食べてますか？', '俺はラーメンで生きてる。'], ['気をつけます。', 'おう。肉を食え、肉を。']]],

@@ -1,7 +1,7 @@
 // ゲームの中身: 状態・戦い・落とし物・レイド・武器の強化・保存
 'use strict';
 
-const APP_VERSION = '3.41';
+const APP_VERSION = '3.42';
 const SAVE_VERSION = 2;
 const AUTO_MS = 600;           // オートで 1 回動くまでの間
 const AUTO_CATCHUP = 6000;     // 裏に回っていた分をまとめて動かす上限の回数
@@ -35,7 +35,7 @@ function makeDefault() {
         abil: { slash: 1 }, equip: ['slash'],
         armors: {}, armor: null, charms: {}, charm: null,
         board: {}, mpBonus: 0,
-        cleared: GATES.map(() => 0), deepMax: 0, train: {}, towerMax: 0, arena: 0,
+        cleared: GATES.map(() => 0), deepMax: 0, train: {}, arena: 0,
         sel: { kind: 'gate', g: 0, f: 1 },
         raids: [], raidSeq: 0,
         offers: [], offerSeq: 0,
@@ -416,7 +416,6 @@ function maxD() {
     return d;
 }
 const findRaid = (rid) => state.raids.find((r) => r.rid === rid) || null;
-const towerOpen = () => gatesCleared() >= TOWER_OPEN;
 const vaultOpen = () => gatesCleared() >= VAULT.open;
 const arenaOpen = (k) => !!ARENA[k - 1] && gatesCleared() >= ARENA[k - 1].open;
 // 宝物庫に入れるゲート。越えたところ
@@ -460,9 +459,6 @@ function questInfo(q) {
         const A = ARENA[q.k - 1];
         return A ? { name: `闘技場 ${A.name}`, d: A.d, el: null, arena: A, waves: A.fighters.length } : null;
     }
-    if (q.kind === 'tower') {
-        return { name: `試練の塔 ${q.n} 階`, gate: GATES[towerGate(q.n)], d: towerD(q.n), boss: q.n % TOWER_EVERY === 0, el: GATES[towerGate(q.n)].el, tower: true, waves: 1 };
-    }
     if (q.kind === 'train') {
         const L = TRAIN_LVS[q.lv - 1];
         if (!L || !EL_BY_ID[q.el]) return null;
@@ -483,7 +479,6 @@ function questOpen(q) {
     if (q.kind === 'exam') return q.r > 0 && q.r === nextExam();
     if (q.kind === 'train') return !!EL_BY_ID[q.el] && trainOpen(q.lv);
     if (q.kind === 'arena') return arenaOpen(q.k);
-    if (q.kind === 'tower') return towerOpen() && q.n >= 1 && q.n <= state.towerMax + 1;
     const r = findRaid(q.rid);
     return !!r && raidHp(r) > 0;
 }
@@ -777,8 +772,6 @@ function win() {
             if (tW && q.lv >= TRAIN_DROP.weaponLv && chance(TRAIN_DROP.weapon * luck)) b.weapons.push(tW.id);
             if (chance(TRAIN_DROP.armor * luck)) b.gear.push({ kind: 'armor', id: 'a' + g });
             if (chance(TRAIN_DROP.charm * luck)) b.gear.push({ kind: 'charm', id: pick(CHARMS).id });
-        } else if (info.tower) {
-            if (chance((info.boss ? GEAR_DROP.charmBoss : GEAR_DROP.charm) * luck)) b.gear.push({ kind: 'charm', id: pick(CHARMS).id });
         } else {
             const bossW = WEAPONS.find((w) => w.how === 'boss' && w.gate === g);
             if (info.boss && bossW && chance(DROP.bossWeapon * luck)) b.weapons.push(bossW.id);
@@ -791,7 +784,6 @@ function win() {
         if (chance(DROP.awk * (1 + friendPerk('awk')))) addGot('awk', 1);
         if (info.deep && chance(DROP.deep)) addGot('deep', 1);
         if (info.boss) { mulYen = 2; mulExp = 2; }
-        if (info.tower) { mulYen *= TOWER_YEN; mulExp *= TOWER_YEN; }
         if (chance((info.boss ? KEY_DROP.boss : KEY_DROP.quest) * luck)) addGot('vkey', 1);
     }
     b.yen = Math.round(stageYen(info.d) * mulYen * (1 + friendPerk('yen') + charmV('gold')));
@@ -809,7 +801,20 @@ function win() {
         state.cleared[q.g] = q.f;
         if (q.f === FLOORS) storyOnce('out' + q.g);
     }
-    if (q.kind === 'deep' && q.n > state.deepMax) state.deepMax = q.n;
+    if (q.kind === 'deep' && q.n > state.deepMax) {
+        state.deepMax = q.n;
+        // 節目の階を初めて越えたごほうび
+        if (q.n % DEEP_EVERY === 0) {
+            const r = deepReward(q.n);
+            b.reward = { ...r, label: `${q.n} 階を越えたごほうび` };
+            state.yen += r.yen;
+            addItem('whet', r.whet); addItem('awk', r.awk);
+            const c = { kind: 'charm', id: pick(CHARMS).id };
+            Object.assign(c, gainGear(c.kind, c.id, info.d));
+            b.gear.push(c);
+            logB(`${q.n} 階を越えたごほうび  ${fmtN(r.yen)} 円`, 'win');
+        }
+    }
     if (q.kind === 'train' && q.lv > (state.train[q.el] || 0)) state.train[q.el] = q.lv;
     if (q.kind === 'arena' && q.k > state.arena) {
         // 階級を初めて勝ち抜いたごほうび
@@ -822,20 +827,6 @@ function win() {
         Object.assign(c, gainGear(c.kind, c.id, info.d));
         b.gear.push(c);
         logB(`${info.arena.name}優勝  ${fmtN(r.yen)} 円`, 'win');
-    }
-    if (q.kind === 'tower' && q.n > state.towerMax) {
-        state.towerMax = q.n;
-        // 節目の階を初めて越えたごほうび
-        if (q.n % TOWER_EVERY === 0) {
-            const r = towerReward(q.n);
-            b.reward = { ...r, label: `${q.n} 階を越えたごほうび` };
-            state.yen += r.yen;
-            addItem('whet', r.whet); addItem('awk', r.awk);
-            const c = { kind: 'charm', id: pick(CHARMS).id };
-            Object.assign(c, gainGear(c.kind, c.id, info.d));
-            b.gear.push(c);
-            logB(`${q.n} 階を越えたごほうび  ${fmtN(r.yen)} 円`, 'win');
-        }
     }
     // 続けて回した分のまとめ
     if (session) {
@@ -1062,7 +1053,6 @@ function goalValue(g) {
         case 'abil': return Object.keys(state.abil).length;
         case 'play': return Math.floor(state.stats.playSec / 3600);
         case 'board': return Object.keys(state.board).length;
-        case 'tower': return state.towerMax;
         case 'arena': return state.arena;
         case 'vault': return state.stats.vaults;
         default: return 0;
@@ -1073,7 +1063,6 @@ const goalReady = (g) => !state.goals[g.id] && goalValue(g) >= g.n;
 function goalOpen(g) {
     switch (g.type) {
         case 'deep': return deepOpen();
-        case 'tower': return towerOpen();
         case 'arena': return arenaOpen(g.n);
         case 'vault': return vaultOpen();
         default: return true;
@@ -1367,7 +1356,6 @@ function mergeState(p) {
     if (!s.equip.length) s.equip = ['slash'];
     if (Array.isArray(p.cleared)) s.cleared = GATES.map((g, i) => Math.min(FLOORS, Math.floor(num(p.cleared[i]))));
     s.deepMax = Math.floor(num(p.deepMax));
-    s.towerMax = Math.floor(num(p.towerMax));
     s.arena = Math.min(ARENA.length, Math.floor(num(p.arena)));
     s.train = {};
     Object.entries(obj(p.train)).forEach(([el, lv]) => { if (EL_BY_ID[el] && num(lv) >= 1) s.train[el] = Math.min(TRAIN_LVS.length, Math.floor(lv)); });
@@ -1375,7 +1363,6 @@ function mergeState(p) {
     if (sel.kind === 'gate' && Number.isInteger(sel.g) && Number.isInteger(sel.f)) s.sel = { kind: 'gate', g: sel.g, f: sel.f };
     if (sel.kind === 'deep' && Number.isInteger(sel.n)) s.sel = { kind: 'deep', n: sel.n };
     if (sel.kind === 'arena' && Number.isInteger(sel.k)) s.sel = { kind: 'arena', k: sel.k };
-    if (sel.kind === 'tower' && Number.isInteger(sel.n)) s.sel = { kind: 'tower', n: sel.n };
     if (sel.kind === 'train' && EL_BY_ID[sel.el] && Number.isInteger(sel.lv)) s.sel = { kind: 'train', el: sel.el, lv: sel.lv };
     if (Array.isArray(p.raids)) s.raids = p.raids.filter((r) => r && EL_BY_ID[r.el] && Number.isInteger(r.rid) && num(r.maxHp) > 0).slice(0, RAID_MAX)
         .map((r) => {

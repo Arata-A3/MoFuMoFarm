@@ -666,13 +666,13 @@ h3.sub { font-size: 13px; color: var(--muted); margin: 14px 0 6px; font-weight: 
 .sheet .floor.done { background: color-mix(in srgb, var(--good) 14%, var(--tile)); }
 .sheet .floor .ic { position: absolute; right: -4px; bottom: -4px; width: 18px; height: 18px; padding: 2px; border-radius: 50%; background: var(--good); color: #fff; }
 .drops { display: flex; gap: 6px; flex-wrap: wrap; }
-.spots { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.spots { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
 .spot { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; min-width: 0; padding: 8px 4px; border-radius: 14px; border: 1.5px solid var(--line); background: var(--panel); font-weight: 700; font-size: 12px; line-height: 1.3; text-align: center; }
 .spot span { overflow-wrap: anywhere; }
 .spot .ic { width: 18px; height: 18px; color: #e0a23a; }
 .spot.sel { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, var(--panel)); }
-.tower-next { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 700; }
-.tower-next .ic { width: 18px; height: 18px; flex: none; color: #e0a23a; }
+.reward-next { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 700; }
+.reward-next .ic { width: 18px; height: 18px; flex: none; color: #e0a23a; }
 .sheet-head > .ic { width: 26px; height: 26px; color: #e0a23a; }
 .fighters { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
 .fighters li { display: flex; align-items: center; gap: 6px; font-size: 14px; padding: 4px 8px; border-radius: 10px; background: var(--panel2); }
