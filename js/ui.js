@@ -123,9 +123,11 @@ function renderTop() {
 }
 
 // ---------- 戦い ----------
-function buffChips(set, enemy) {
-    const names = { atk: '攻撃アップ', cut: 'ダメージ軽減', combo: '連撃', guard: '絶対防御', awaken: '覚醒', vuln: '弱点', weaken: '攻撃ダウン' };
-    return Object.entries(set).map(([k, b]) => `<span class="buff ${enemy ? 'down' : 'up'}">${names[k]}<small>${b.turns}</small></span>`).join('');
+// 強化・弱体の札。dir は up（上がる）か down（下がる）
+function buffChips(set, dir) {
+    const names = { atk: '攻撃アップ', cut: 'ダメージ軽減', combo: '連撃', guard: '絶対防御', awaken: '覚醒', vuln: '弱点', weaken: '攻撃ダウン',
+        poison: '毒', burn: 'やけど', curse: '攻撃ダウン', harden: '硬化', rally: '攻撃アップ', rage: '怒り' };
+    return Object.entries(set || {}).map(([k, b]) => `<span class="buff ${dir}">${names[k]}${isFinite(b.turns) ? `<small>${b.turns}</small>` : ''}</span>`).join('');
 }
 function ctPips(e) {
     return `<span class="ct" aria-label="大技まで">${Array.from({ length: e.ctMax }, (_, i) => `<i class="${i < e.ct ? 'on' : ''}"></i>`).join('')}</span>`;
@@ -188,7 +190,7 @@ function battleFull() {
     else {
         foot = `<div class="abils">${abil}</div>
         <div class="acts">
-            <button class="btn potion" data-act="potion" ${potionsLeft(b) <= 0 || b.php >= b.pmax ? 'disabled' : ''}>${icon('potion')}<span>回復薬 ${potionsLeft(b)}</span></button>
+            <button class="btn potion" data-act="potion" ${potionsLeft(b) <= 0 || (b.php >= b.pmax && !Object.keys(b.pdown || {}).length) ? 'disabled' : ''}>${icon('potion')}<span>回復薬 ${potionsLeft(b)}</span></button>
             <button class="btn primary attack ${ready ? 'ougi' : ''}" data-act="attack">${ready ? `<b>${esc(st.ougiName)}</b>` : '<b>攻撃</b>'}</button>
         </div>`;
     }
@@ -202,9 +204,9 @@ function battleFull() {
         </div>
         <div class="stage-area ${quake ? 'quake' : ''} ${e.boss ? 'boss' : ''}" data-key="${quake ? 'sq' + last : 'st'}">
             <div class="enemy ${e.boss ? 'boss' : ''}">
-                <div class="enemy-info">${elMark(e.el)}<b>${esc(e.name)}</b>${e.boss ? `<span class="tag boss">${e.raid ? 'レイド' : e.exam ? '試験' : '主'}</span>` : ''}${adv}${ctPips(e)}</div>
+                <div class="enemy-info">${elMark(e.el)}<b>${esc(e.name)}</b>${e.boss ? `<span class="tag boss">${e.raid ? 'レイド' : e.exam ? '試験' : '主'}</span>` : ''}${e.trait ? `<span class="tag trait" title="${esc(TRAITS[e.trait].desc)}">${esc(TRAITS[e.trait].name)}</span>` : ''}${adv}${ctPips(e)}</div>
                 <div class="ehp">${bar(e.hp / e.maxHp, 'enemy-hp huge')}<span>${Math.ceil(e.hp / e.maxHp * 100)}%</span></div>
-                <div class="buffs">${buffChips(b.ebuffs, true)}</div>
+                <div class="buffs">${buffChips(e.up, 'up')}${buffChips(b.ebuffs, 'down')}</div>
                 <div class="enemy-pic ${b.lastHit ? 'hit' : ''}" data-key="e${b.wave}-${last}">${dead ? '' : enemyArt(e.shape, e.el, killed ? 'spawn' : '', e.boss)}${pop}${killFx(b)}</div>
             </div>
             <ol class="blog" aria-live="polite">${log}</ol>
@@ -213,7 +215,7 @@ function battleFull() {
             <div class="me-face">${personArt('me')}</div>
             <div class="me-row hp-row">${elMark(st.el)}<span>体力</span>${bar(b.php / b.pmax, 'hp huge ' + hpTone(b.php / b.pmax))}<b>${fmt(b.php)}</b>${hurt}</div>
             <div class="me-row"><span class="ic-sp"></span><span>奥義</span>${bar(b.charge / 100, 'charge ' + (ready ? 'full' : ''))}<b>${Math.floor(b.charge)}%</b></div>
-            <div class="buffs">${buffChips(b.buffs, false)}</div>
+            <div class="buffs">${buffChips(b.buffs, 'up')}${buffChips(b.pdown, 'down')}</div>
         </div>
         <div class="bt-foot">${foot}</div>
     </div>`;

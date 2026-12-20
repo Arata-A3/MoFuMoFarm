@@ -103,7 +103,23 @@ const RAIDS = {
     light: { name: '光輪の守護者', shape: 'knight' },
     dark: { name: '夜を纏う竜', shape: 'dragon' },
 };
-const RAID_CHANCE = 0.05;     // クエストを終えたときに現れる確率
+// 敵の個性。形ごとに 1 つ
+const TRAITS = {
+    regen: { name: '再生', desc: '毎ターン体力が少し戻る', v: 0.04 },
+    swift: { name: '素早い', desc: '大技までが短い' },
+    harden: { name: '硬化', desc: '大技のかわりに守りを固める', v: 0.5, turns: 2 },
+    phase: { name: 'すり抜け', desc: 'ふつうの攻撃がときどき外れる', v: 0.25 },
+    poison: { name: '毒', desc: '攻撃で毒にする', v: 0.04, p: 0.4, turns: 3 },
+    rally: { name: '鼓舞', desc: '大技で攻撃が上がる', v: 0.3, turns: 3 },
+    bind: { name: '締め付け', desc: '大技で奥義ゲージを減らす', v: 30 },
+    double: { name: '連続', desc: 'ときどき二回攻撃する', p: 0.3, v: 0.75 },
+    glare: { name: '呪い', desc: '大技でこちらの攻撃を下げる', v: 0.25, turns: 3 },
+    burn: { name: '炎', desc: '大技でやけどにする', v: 0.06, turns: 3 },
+};
+const SHAPE_TRAIT = { blob: 'regen', beast: 'swift', golem: 'harden', ghost: 'phase', bug: 'poison', knight: 'rally', serpent: 'bind', bird: 'double', eye: 'glare', dragon: 'burn' };
+const RAGE_AT = 0.5;   // 主とレイドが怒る体力の割合
+const RAGE_ATK = 0.4;  // 怒ったときの攻撃の上乗せ
+const RAID_CHANCE = 0.05;    // クエストを終えたときに現れる確率
 const RAID_TIME = 60 * 60;    // ほかの探索者だけで倒し切るまでの時間（秒）
 const EVAC_TIME = 10 * 60;    // 現れてから避難が終わるまでの時間（秒）
 const EVAC_CUT = 0.4;         // 避難誘導中に下がる攻撃の割合

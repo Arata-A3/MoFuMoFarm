@@ -1,7 +1,7 @@
 // ゲームの中身: 状態・戦い・落とし物・レイド・武器の強化・保存
 'use strict';
 
-const APP_VERSION = '3.28';
+const APP_VERSION = '3.29';
 const SAVE_VERSION = 2;
 const AUTO_MS = 600;           // オートで 1 回動くまでの間
 const AUTO_CATCHUP = 6000;     // 裏に回っていた分をまとめて動かす上限の回数
@@ -404,17 +404,19 @@ const sameQuest = (a, b) => a && b && a.kind === b.kind && a.g === b.g && a.f ==
 function makeEnemy(info, wave) {
     if (info.raid) {
         const r = info.raid;
-        return { name: RAIDS[r.el].name, shape: RAIDS[r.el].shape, el: r.el, hp: raidHp(r), maxHp: r.maxHp, atk: Math.round(enemyAtk(r.d) * RAID_ATK_MUL), ct: 0, ctMax: 3, boss: true, raid: true };
+        return { name: RAIDS[r.el].name, shape: RAIDS[r.el].shape, el: r.el, hp: raidHp(r), maxHp: r.maxHp, atk: Math.round(enemyAtk(r.d) * RAID_ATK_MUL), ct: 0, ctMax: 3, boss: true, raid: true, trait: null, up: {} };
     }
     if (info.exam) {
         const x = info.exam, bag = x.kind === 'bag';
         const hp = Math.round(enemyHp(info.d) * (bag ? EXAM_BAG_HP : EXAM_DUEL_HP));
-        return { name: x.name, shape: x.shape, el: null, hp, maxHp: hp, atk: bag ? 0 : Math.round(enemyAtk(info.d) * BOSS_ATK), ct: 0, ctMax: 3, boss: true, exam: true, bag };
+        return { name: x.name, shape: x.shape, el: null, hp, maxHp: hp, atk: bag ? 0 : Math.round(enemyAtk(info.d) * BOSS_ATK), ct: 0, ctMax: 3, boss: true, exam: true, bag, trait: null, up: {} };
     }
     const boss = info.boss && wave === WAVES - 1;
     const [name, shape] = boss ? info.gate.boss : pick(info.gate.enemies);
     const hp = Math.round(enemyHp(info.d) * (boss ? BOSS_HP : 1) * rnd(0.92, 1.08));
-    return { name, shape, el: info.el, hp, maxHp: hp, atk: Math.round(enemyAtk(info.d) * (boss ? BOSS_ATK : 1)), ct: 0, ctMax: boss ? 3 : rndInt(3, 5), boss };
+    const trait = SHAPE_TRAIT[shape] || null;
+    const ctMax = Math.max(2, (boss ? 3 : rndInt(3, 5)) - (trait === 'swift' ? 1 : 0));
+    return { name, shape, el: info.el, hp, maxHp: hp, atk: Math.round(enemyAtk(info.d) * (boss ? BOSS_ATK : 1)), ct: 0, ctMax, boss, trait, up: {} };
 }
 
 function storyOnce(key) {
@@ -437,7 +439,7 @@ function startQuest(q, keepSession = false) {
         q: { ...q }, info, st, wave: 0, waves: info.raid || info.exam ? 1 : WAVES,
         enemy: makeEnemy(info, 0),
         php: hp, pmax: hp, charge: 0, cd: {}, potions: st.potions, medUsed: 0,
-        buffs: {}, ebuffs: {}, turn: 1, log: [], over: null,
+        buffs: {}, ebuffs: {}, pdown: {}, seenT: {}, turn: 1, log: [], over: null,
         got: {}, weapons: [], rares: [], yen: 0, exp: 0, ups: [],
     };
     if (q.kind === 'gate') storyOnce('in' + q.g);
@@ -447,7 +449,7 @@ function startQuest(q, keepSession = false) {
     if (info.exam) logB(info.exam.kind === 'bag' ? `${info.exam.turns} ターンのうちに壊せば合格` : `${info.exam.turns} ターンのうちに倒せば合格`);
     if (inj > 0) logB(`けがで体力 -${Math.round(inj * 100)}%`, 'hurt');
     if (info.raid && evacuating(info.raid)) logB(`避難誘導中。思うように戦えない  攻撃 -${Math.round(EVAC_CUT * 100)}%`, 'hurt');
-    logB(`${battle.enemy.name}が現れた`);
+    announceEnemy();
     return true;
 }
 function logB(text, cls = '') {
@@ -467,16 +469,32 @@ const elemCut = (pe, ee) => (hasAdv(pe, ee) ? ADV_CUT : hasAdv(ee, pe) ? DISADV_
 const buffV = (b, key) => (b[key] ? b[key].v : 0);
 function atkNow() {
     const b = battle;
-    return b.st.atk * (1 + buffV(b.buffs, 'atk') + buffV(b.buffs, 'awaken'));
+    return b.st.atk * (1 + buffV(b.buffs, 'atk') + buffV(b.buffs, 'awaken')) * (1 - buffV(b.pdown, 'curse'));
+}
+// 敵が現れたことと、その戦いで初めて見る個性を知らせる
+function announceEnemy() {
+    const b = battle, t = b.enemy.trait;
+    logB(`${b.enemy.name}が現れた`);
+    if (t && !b.seenT[t]) { b.seenT[t] = true; logB(`${TRAITS[t].name}  ${TRAITS[t].desc}`, 'trait'); }
+}
+// 毒・やけど・呪いを治す
+function cureAilments() {
+    const b = battle, had = Object.keys(b.pdown).length > 0;
+    b.pdown = {};
+    return had;
 }
 // 敵に与えるダメージの倍率
-const hitMul = () => elemMul(battle.st.el, battle.enemy.el) * (1 + buffV(battle.ebuffs, 'vuln')) * (battle.info.raid && evacuating(battle.info.raid) ? 1 - EVAC_CUT : 1);
+const hitMul = () => elemMul(battle.st.el, battle.enemy.el) * (1 + buffV(battle.ebuffs, 'vuln')) * (1 - buffV(battle.enemy.up, 'harden')) * (battle.info.raid && evacuating(battle.info.raid) ? 1 - EVAC_CUT : 1);
 
 function hurtEnemy(dmg) {
     const e = battle.enemy;
     dmg = Math.max(1, Math.round(dmg));
     if (e.raid && battle.info.raid) battle.info.raid.mine += Math.min(dmg, e.hp);
     e.hp = Math.max(0, e.hp - dmg);
+    if (e.boss && !e.exam && !e.up.rage && e.hp > 0 && e.hp <= e.maxHp * RAGE_AT) {
+        e.up.rage = { v: RAGE_ATK, turns: Infinity };
+        battle.rageNow = true;
+    }
     return dmg;
 }
 
@@ -488,6 +506,7 @@ function doAttack() {
         b.charge = 0;
         logB(`${st.ougiName}  ${fmtN(dmg)}`, 'ougi');
         b.lastHit = { kind: 'ougi', dmg };
+        sayRage();
         return;
     }
     let hits = 1, mul = 1;
@@ -498,15 +517,21 @@ function doAttack() {
         if (r < st.ta + aw * 0.15) hits = 3;
         else if (r < st.ta + st.da + aw * 0.45) hits = 2;
     }
-    let total = 0, crit = false;
+    let total = 0, crit = false, landed = 0;
     for (let i = 0; i < hits && b.enemy.hp > 0; i++) {
+        if (b.enemy.trait === 'phase' && chance(TRAITS.phase.v)) continue;
+        landed++;
         const c = chance(st.crit);
         crit = crit || c;
         total += hurtEnemy(atkNow() * mul * hitMul() * rnd(0.95, 1.05) * (c ? CRIT_MUL : 1));
     }
     b.charge = Math.min(100, b.charge + CHARGE_GAIN[hits - 1] * (1 + st.charge));
-    logB(`${['攻撃', '二回攻撃', '三回攻撃'][hits - 1]}${crit ? '・会心' : ''}  ${fmtN(total)}`, crit ? 'crit' : '');
-    b.lastHit = { kind: hits > 1 ? 'multi' : 'hit', dmg: total };
+    if (!landed) { logB(`${['攻撃', '二回攻撃', '三回攻撃'][hits - 1]}  すり抜けた`); b.lastHit = null; }
+    else {
+        logB(`${['攻撃', '二回攻撃', '三回攻撃'][hits - 1]}${crit ? '・会心' : ''}  ${fmtN(total)}`, crit ? 'crit' : '');
+        b.lastHit = { kind: hits > 1 ? 'multi' : 'hit', dmg: total };
+    }
+    sayRage();
 }
 const fmtN = (n) => Math.floor(n).toLocaleString('ja-JP');
 
@@ -516,21 +541,66 @@ function enemyTurn() {
     e.ct++;
     const special = e.ct >= e.ctMax;
     if (special) e.ct = 0;
+    const word = special ? '大技' : '攻撃';
     if (b.buffs.guard) {
         delete b.buffs.guard;
-        logB(`${e.name}の${special ? '大技' : '攻撃'}を防いだ`, 'guard');
+        logB(`${e.name}の${word}を防いだ`, 'guard');
+        return;
+    }
+    const t = e.trait, T = t ? TRAITS[t] : null;
+    // 硬化する敵は、大技のかわりに守りを固める
+    if (special && t === 'harden') {
+        e.up.harden = { v: T.v, turns: T.turns + 1 };
+        logB(`${e.name}は守りを固めた`, 'hurt');
         return;
     }
     const cut = (1 - Math.min(0.9, b.st.def + buffV(b.buffs, 'cut'))) * (1 - buffV(b.ebuffs, 'weaken'));
-    const dmg = Math.max(1, Math.round(e.atk * (special ? SPECIAL_MUL : 1) * rnd(0.9, 1.1) * elemCut(b.st.el, e.el) * cut));
+    const eatk = e.atk * (1 + buffV(e.up, 'rally') + buffV(e.up, 'rage'));
+    const hitOnce = (m) => Math.max(1, Math.round(eatk * m * rnd(0.9, 1.1) * elemCut(b.st.el, e.el) * cut));
+    let dmg = hitOnce(special ? SPECIAL_MUL : 1), twice = false;
+    if (!special && t === 'double' && chance(T.p)) { dmg = hitOnce(T.v) + hitOnce(T.v); twice = true; }
     b.php = Math.max(0, b.php - dmg);
-    logB(`${e.name}の${special ? '大技' : '攻撃'}  ${fmtN(dmg)}`, special ? 'hurt big' : 'hurt');
+    logB(`${e.name}の${twice ? '二回攻撃' : word}  ${fmtN(dmg)}`, special ? 'hurt big' : 'hurt');
     b.lastHurt = { dmg, special };
-    if (b.php <= 0) lose();
+    if (b.php <= 0) { lose(); return; }
+    if (t === 'poison' && chance(T.p)) addAilment('poison', T, '毒になった');
+    if (special) {
+        if (t === 'burn') addAilment('burn', T, 'やけどした');
+        if (t === 'glare') addAilment('curse', T, '呪われた  攻撃ダウン');
+        if (t === 'rally') { e.up.rally = { v: T.v, turns: T.turns + 1 }; logB(`${e.name}の攻撃が上がった`, 'hurt'); }
+        if (t === 'bind' && b.charge > 0) { b.charge = Math.max(0, b.charge - T.v); logB(`締め付けられた  奥義 -${T.v}%`, 'hurt'); }
+    }
+}
+// 毒・やけど・呪いを付ける。同じものは長さを付け直す
+function addAilment(key, T, text) {
+    // 毒とやけどはその場で 1 回効くので、呪いより 1 つ短く数える
+    battle.pdown[key] = { v: T.v, turns: key === 'curse' ? T.turns + 1 : T.turns };
+    logB(text, 'hurt');
+}
+function sayRage() {
+    const b = battle;
+    if (!b.rageNow) return;
+    b.rageNow = false;
+    logB(`${b.enemy.name}が怒った  攻撃アップ`, 'hurt big');
 }
 function endTurn() {
-    const b = battle;
-    [b.buffs, b.ebuffs].forEach((set) => Object.keys(set).forEach((k) => { if (--set[k].turns <= 0) delete set[k]; }));
+    const b = battle, e = b.enemy;
+    // 毒とやけどで体力が減る
+    ['poison', 'burn'].forEach((k) => {
+        if (!b.pdown[k] || b.over) return;
+        const dmg = Math.max(1, Math.round(b.pmax * b.pdown[k].v));
+        b.php = Math.max(0, b.php - dmg);
+        logB(`${k === 'poison' ? '毒' : 'やけど'}  ${fmtN(dmg)}`, 'hurt');
+        if (b.php <= 0) lose();
+    });
+    if (b.over) return;
+    // 再生する敵は体力が少し戻る
+    if (e.trait === 'regen' && e.hp > 0 && e.hp < e.maxHp) {
+        const h = Math.min(e.maxHp - e.hp, Math.round(e.maxHp * TRAITS.regen.v));
+        e.hp += h;
+        logB(`${e.name}の再生  +${fmtN(h)}`);
+    }
+    [b.buffs, b.ebuffs, b.pdown, e.up].forEach((set) => Object.keys(set).forEach((k) => { if (--set[k].turns <= 0) delete set[k]; }));
     Object.keys(b.cd).forEach((k) => { if (b.cd[k] > 0) b.cd[k]--; });
     b.turn++;
 }
@@ -553,7 +623,7 @@ function onKill() {
     if (b.wave + 1 < b.waves) {
         b.wave++;
         b.enemy = makeEnemy(info, b.wave);
-        logB(`${b.enemy.name}が現れた`);
+        announceEnemy();
     } else win();
 }
 function addGot(id, n) {
@@ -738,13 +808,13 @@ function act(kind, id) {
         return true;
     }
     if (kind === 'potion') {
-        if (potionsLeft(b) <= 0 || b.php >= b.pmax) return false;
+        if (potionsLeft(b) <= 0 || (b.php >= b.pmax && !Object.keys(b.pdown).length)) return false;
         // 支給の分から使い、なくなったら買った分を使う
         if (b.potions > 0) b.potions--;
         else { state.meds--; b.medUsed++; }
         const h = Math.round(b.pmax * POTION_HEAL);
         b.php = Math.min(b.pmax, b.php + h);
-        logB(`回復薬  +${fmtN(h)}`, 'heal');
+        logB(`回復薬  +${fmtN(h)}${cureAilments() ? '  治った' : ''}`, 'heal');
         return true;
     }
     if (kind === 'abil') return useAbility(id);
@@ -768,7 +838,7 @@ function useAbility(id) {
     } else if (a.kind === 'heal') {
         const h = Math.round(b.pmax * v);
         b.php = Math.min(b.pmax, b.php + h);
-        text += `  +${fmtN(h)}`;
+        text += `  +${fmtN(h)}${cureAilments() ? '  治った' : ''}`;
     } else if (a.kind === 'buff') {
         b.buffs[a.key] = { v, turns: a.turns };
     } else if (a.kind === 'debuff') {
@@ -780,6 +850,7 @@ function useAbility(id) {
     }
     b.cd[id] = abilCd(a, lv);
     logB(text, 'abil');
+    sayRage();
     if (b.enemy.hp <= 0) onKill();
     return true;
 }
@@ -797,7 +868,7 @@ function autoChoice() {
     for (const id of state.equip) {
         if (!abilReady(id)) continue;
         const a = ABIL_BY_ID[id];
-        if (a.kind === 'heal' && ratio >= 0.6) continue;
+        if (a.kind === 'heal' && ratio >= 0.6 && !b.pdown.poison && !b.pdown.burn) continue;
         if ((a.key === 'guard' || a.kind === 'stall') && e.ct < e.ctMax - 1) continue;
         if (a.key === 'cut' && e.ct < e.ctMax - 1 && ratio > 0.5) continue;
         if (a.kind === 'buff' && b.buffs[a.key]) continue;

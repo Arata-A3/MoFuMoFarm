@@ -208,7 +208,7 @@ test('戦い: 奥義・能力・回復薬・敵の大技が動く', async () => 
         battle.charge = 100; act('attack');
         ok(battle.charge < 100, '奥義でゲージを使う');
         ok(battle.log.some(l => l.text.includes(calcStats().ougiName) || l.text.includes('奥義')), '奥義の記録');
-        battle.enemy.hp = battle.enemy.maxHp = 1e9;
+        battle.enemy.hp = battle.enemy.maxHp = 1e9; battle.enemy.trait = null;
         act('abil', 'focus'); ok(battle.buffs.atk, '攻撃アップ'); ok(!abilReady('focus'), '待ち時間');
         battle.php = 1; ok(act('potion'), '回復薬'); ok(battle.php > 1, '回復した'); eq(battle.potions, potionSupply(state.hrank) - 1, '数が減る');
         battle.enemy.ct = battle.enemy.ctMax - 1; act('attack');
@@ -707,6 +707,28 @@ test('売る: 持ち物の画面から素材を売れる', async () => {
     `);
 });
 
+test('戦い: 敵の個性と主の怒りが動く', async () => {
+    await open();
+    await run(`
+        ${STRONG}
+        const fresh = (trait) => { startQuest({ kind: 'gate', g: 0, f: 1 }); const e = battle.enemy; e.trait = trait; e.hp = e.maxHp = 1e9; battle.buffs = {}; return e; };
+        let e = fresh('harden'); e.ct = e.ctMax - 1; const hp0 = battle.php; act('attack');
+        ok(e.up.harden && battle.php === hp0, '硬化は大技のかわりに守りを固める');
+        e = fresh('regen'); e.hp = e.maxHp / 2; const h0 = e.hp; battle.enemy.atk = 0; act('attack');
+        ok(e.hp > h0 - 1e6 && battle.log.some(l => l.text.includes('再生')), '再生');
+        e = fresh('burn'); e.atk = 1; e.ct = e.ctMax - 1; act('attack');
+        ok(battle.pdown.burn, 'やけどになる'); full = true; renderAll();
+        ok(document.querySelector('.me .buff.down'), 'やけどの札'); ok(document.querySelector('.enemy .tag.trait'), '個性の札');
+        battle.php = battle.pmax; ok(act('potion'), '満タンでも治すために回復薬を使える'); ok(!battle.pdown.burn, '回復薬で治る');
+        e = fresh('glare'); e.atk = 1; e.ct = e.ctMax - 1; act('attack');
+        ok(battle.pdown.curse && atkNow() < battle.st.atk, '呪いで攻撃が下がる');
+        e = fresh('bind'); e.atk = 1; battle.charge = 50; e.ct = e.ctMax - 1; act('attack');
+        ok(battle.charge < 50 + 22, '締め付けで奥義ゲージが減る');
+        e = fresh(null); e.boss = true; e.atk = 1; e.hp = e.maxHp * RAGE_AT + 1; act('attack');
+        ok(e.up.rage && battle.log.some(l => l.text.includes('怒った')), '主は体力半分で怒る');
+    `);
+});
+
 test('世界: 回復薬の支給と薬局、救護班の治療費、買取の相場', async () => {
     await open();
     await run(`
@@ -722,7 +744,7 @@ test('世界: 回復薬の支給と薬局、救護班の治療費、買取の相
         eq(state.meds, 5, '薬局で買える'); eq(state.yen, 0, '円が減る');
         for (let i = 0; i < MED_CARRY; i++) { battle.php = 1; ok(act('potion'), '買った分を使う'); }
         battle.php = 1; ok(!act('potion'), '持ち込める数まで'); eq(state.meds, 5 - MED_CARRY, '残りは取っておける');
-        const loseNow = () => { startQuest({ kind: 'gate', g: 0, f: 1 }); battle.php = 1; battle.buffs = {}; battle.enemy.hp = battle.enemy.maxHp = 1e9; battle.enemy.ct = battle.enemy.ctMax - 1; act('attack'); eq(battle.over, 'lose', '負ける'); closeBattle(); };
+        const loseNow = () => { startQuest({ kind: 'gate', g: 0, f: 1 }); battle.php = 1; battle.buffs = {}; battle.enemy.hp = battle.enemy.maxHp = 1e9; battle.enemy.trait = null; battle.enemy.ct = battle.enemy.ctMax - 1; act('attack'); eq(battle.over, 'lose', '負ける'); closeBattle(); };
         closeBattle();
         state.yen = 1e6; loseNow();
         eq(state.yen, 1e6 - RESCUE_FEE, '一律の治療費'); eq(state.debt, 0, 'ツケはない');
