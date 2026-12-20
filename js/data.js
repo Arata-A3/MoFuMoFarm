@@ -152,6 +152,7 @@ const ARENA_HP = 2;    // 選手の体力。ふつうの敵の何倍か
 const ARENA_ATK = 1.2;
 const ARENA_YEN = 3;   // 勝ち抜いたときの円と経験の倍率
 const ARENA_CHARM = 0.15;
+const ARENA_REC = 1.6;  // 目安の戦力。ふつうの階の何倍か。選手 4 人と続けて戦い、体力が戻らない分
 const arenaReward = (k) => ({ yen: stageYen(ARENA[k - 1].d) * 20, whet: k + 1, awk: k + 1 });
 
 // 敵の個性。形ごとに 1 つ
@@ -608,7 +609,10 @@ HUNTER_RANKS.forEach((r, n) => { if (n) GOALS.push({ id: 'fame' + n, title: `${r
 [3, 5, 8, 11, 13].forEach((n) => GOALS.push({ id: 'abil' + n, title: `能力を ${n} 個覚える`, type: 'abil', n, reward: { yen: 2000 * n * n, whet: n } }));
 [1, 5, 20, 50, 100, 300].forEach((n) => GOALS.push({ id: 'play' + n, title: `探索を ${n} 時間続ける`, type: 'play', n, reward: { yen: 3000 * n, awk: Math.ceil(n / 5) } }));
 [5, 10, 20, 35, 48].forEach((n) => GOALS.push({ id: 'board' + n, title: `訓練で素質を ${n} 個伸ばす`, type: 'board', n, reward: { yen: 1500 * n, whet: Math.ceil(n / 5) } }));
-const GOAL_WHO = { power: 'hayase', gate: 'hayase', raid: 'shinomiya', deep: 'kuga', rare: 'miyauchi', arms: 'kanamura', uncap: 'kanamura', kill: 'hinata', fame: 'onodera', stage: 'haruno', sold: 'nanase', lv: 'himuro', abil: 'kirishima', play: 'amamiya', board: 'ayase' };
+[10, 20, 30, 50, 100].forEach((n) => GOALS.push({ id: 'tower' + n, title: `試練の塔 ${n} 階`, type: 'tower', n, reward: { yen: 2000 * n, awk: n / 5 } }));
+[1, 2, 3, 4, 5].forEach((n, i) => GOALS.push({ id: 'arena' + n, title: `闘技場の${ARENA[i].name}で優勝`, type: 'arena', n, reward: { yen: Math.round(5000 * Math.pow(3, i)), whet: 2 * n } }));
+[1, 5, 20, 50, 100].forEach((n) => GOALS.push({ id: 'vault' + n, title: `宝物庫を ${n} 回開ける`, type: 'vault', n, reward: { yen: 1000 * n, whet: Math.ceil(n / 5) } }));
+const GOAL_WHO = { power: 'hayase', gate: 'hayase', raid: 'shinomiya', deep: 'kuga', rare: 'miyauchi', arms: 'kanamura', uncap: 'kanamura', kill: 'hinata', fame: 'onodera', stage: 'haruno', sold: 'nanase', lv: 'himuro', abil: 'kirishima', play: 'amamiya', board: 'ayase', tower: 'kuga', arena: 'hinata', vault: 'miyauchi' };
 GOALS.forEach((g) => { g.who = GOAL_WHO[g.type]; });
 const GOAL_BY_ID = Object.fromEntries(GOALS.map((g) => [g.id, g]));
 
@@ -631,7 +635,7 @@ const CHAT = {
     miyauchi: {
         meet: 'out0',
         greet: ['宮内だ。あんたの番号、登録しといたよ。いい素材が出たら連絡しな。', [['よろしくお願いします。', '礼儀正しいね。買取に色を付けたくなるよ。'], ['高く買ってくださいね。', '言うじゃないか。物しだいだよ。']]],
-        thanks: { rare: ['いい物だね。礼に色を付けといたよ。', 'こいつはなかなかお目にかかれないよ。取っておきな。', '上物だ。また見つけたら持ってきな。'] },
+        thanks: { rare: ['いい物だね。礼に色を付けといたよ。', 'こいつはなかなかお目にかかれないよ。取っておきな。', '上物だ。また見つけたら持ってきな。'], vault: ['宝物庫の中身、いい目の保養になったよ。礼だ。', '鍵の使い方がうまいね。取っておきな。', 'あそこの品は値が付けにくくてね。見せてくれて助かったよ。'] },
         talks: [
             ['孫が探索者になりたいって言い出してね。困ったもんだよ。', [['応援してあげては？', 'あんたみたいになるならね。……いや、やっぱり心配だよ。'], ['危ないって伝えます。', '頼むよ。あんたの言うことなら聞くかもしれない。']]],
             ['今朝、変わった石が持ち込まれてね。夜になると光るんだ。', [['見てみたいです。', '今度店に来な。茶ぐらい出すよ。'], ['怪しいですね。', 'だろう？ 値段が付けられなくて困ってるんだ。']]],
@@ -643,7 +647,7 @@ const CHAT = {
     kuga: {
         meet: 'in1',
         greet: ['久我だ。連絡先、入れとけ。ゲートのことで分からないことがあれば聞け。', [['助かります。', 'おう。死ぬ前に聞けよ。'], ['先輩って呼んでいいですか。', '好きにしろ。……悪い気はしねえ。']]],
-        thanks: { deep: ['そこまで下りたか。やるじゃねえか。', '生きて戻ったな。それが一番だ。受け取れ。', '俺が若いころより早えな。'] },
+        thanks: { deep: ['そこまで下りたか。やるじゃねえか。', '生きて戻ったな。それが一番だ。受け取れ。', '俺が若いころより早えな。'], tower: ['あの塔をそこまで登ったか。受け取れ。', '上の階の番人は手ごわかったろう。よくやった。', '俺の記録、もう抜かれそうだな。'] },
         talks: [
             ['昔の相棒の話をしたことがあったか。……いや、また今度だ。', [['いつでも聞きます。', '……ああ。そのうちな。'], ['気になります。', '酒の席でならな。']]],
             ['飯はちゃんと食え。探索は体が資本だ。', [['先輩も食べてますか？', '俺はラーメンで生きてる。'], ['気をつけます。', 'おう。肉を食え、肉を。']]],
@@ -679,7 +683,7 @@ const CHAT = {
     hinata: {
         meet: 'in3',
         greet: ['日向です！ 連絡先ありがとうございます！ {name}さんとつながれるなんて……！', [['よろしくね。', 'はいっ！ よろしくお願いします！'], ['大げさだよ。', '大げさじゃないです！ 本気で憧れてるんです！']]],
-        thanks: { kill: ['すごい……！ やっぱり{name}さんは別格です！', '私も早く追いつきます！ これ、お礼です！', '見習います！ メモしました！'] },
+        thanks: { kill: ['すごい……！ やっぱり{name}さんは別格です！', '私も早く追いつきます！ これ、お礼です！', '見習います！ メモしました！'], arena: ['観客席で見てました！ かっこよかったです！', '優勝おめでとうございます！ これ、お祝いです！', '私もいつか、あの舞台に立ちます！'] },
         talks: [
             ['今日、初めてスライムを一人で倒せました！', [['おめでとう！', 'えへへ。{name}さんに一番に言いたくて。'], ['油断しないでね。', 'はい！ 次は二匹に挑戦します！']]],
             ['武器って、どうやって選んでますか？', [['属性をそろえてる。', 'なるほど……！ 久我さんにも同じことを言われました！'], ['見た目で選んでる。', 'わかります！ かっこいいのが一番ですよね！']]],

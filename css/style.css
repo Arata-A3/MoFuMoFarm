@@ -172,7 +172,7 @@ body:has(#app.full) { background: #0d1018; }
 .pop.ougi { color: #ffd24a; font-size: 34px; }
 .pop.multi { color: #ffe9a8; }
 .pop.abil { color: #b9a8ff; }
-.pop.hurt { position: absolute; left: auto; right: 12px; top: -6px; transform: none; font-size: 18px; color: #ff8a7a; }
+.pop.hurt { position: absolute; left: auto; right: 0; top: auto; bottom: calc(100% + 6px); line-height: 1; transform: none; font-size: 18px; color: #ff8a7a; }
 .pop.hurt.big { font-size: 24px; color: #ff5a4a; }
 @keyframes pop { 0% { opacity: 0; translate: 0 6px; } 15% { opacity: 1; translate: 0 0; } 80% { opacity: 1; } 100% { opacity: 0; translate: 0 -18px; } }
 .me { background: var(--panel); border-radius: 16px; padding: 10px 12px; display: grid; grid-template-columns: auto 1fr; column-gap: 10px; row-gap: 4px; align-items: center; }
@@ -197,6 +197,10 @@ body:has(#app.full) { background: #0d1018; }
 .abil.wait { border-color: var(--line); background: var(--panel2); opacity: .7; }
 .bt .acts { display: flex; gap: 8px; }
 .bt .acts .btn { flex: 1; min-height: 56px; font-size: 17px; border-radius: 16px; }
+.bt .acts .btn span { white-space: nowrap; }
+/* 結果のボタンが 3 つ並ぶときは詰めて 1 行に収める */
+.bt .acts:has(> .btn:nth-child(3)) .btn { font-size: 15px; padding-inline: 6px; gap: 4px; min-width: 0; }
+.bt .acts:has(> .btn:nth-child(3)) .btn[data-act="endbattle"] { flex: 0 0 auto; }
 .bt .btn.attack:not(.ougi) { background: linear-gradient(180deg, #7b68ff, #5b47e0); border-color: #7b68ff; color: #fff; }
 .bt .btn.potion { min-width: 104px; }
 .btn.attack.ougi { background: linear-gradient(90deg, #e0902a, #e8c04a); border-color: #e0a02a; color: #2a1a00; animation: glow 1s ease-in-out infinite alternate; }
@@ -404,8 +408,8 @@ h3.sub { font-size: 13px; color: var(--muted); margin: 14px 0 6px; font-weight: 
 
 /* 通知 */
 .toast {
-    position: fixed; inset: auto; margin: 0; left: 50%; bottom: calc(76px + env(safe-area-inset-bottom)); transform: translate(-50%, 12px);
-    max-width: min(92vw, 420px); padding: 10px 16px; border: none; border-radius: 14px;
+    position: fixed; inset: auto; margin: 0; left: 50%; top: calc(6px + env(safe-area-inset-top)); transform: translate(-50%, -12px);
+    width: max-content; max-width: min(92vw, 420px); padding: 10px 16px; border: none; border-radius: 14px;
     background: #262b3a; color: #f2f4fa; font-size: 14px; line-height: 1.5; text-align: center;
     box-shadow: 0 6px 24px rgba(0, 0, 0, .3); opacity: 0; pointer-events: none; transition: opacity .2s, transform .2s; z-index: 50;
 }
@@ -532,9 +536,9 @@ h3.sub { font-size: 13px; color: var(--muted); margin: 14px 0 6px; font-weight: 
 
 /* 戦力の変化 */
 .ptoast {
-    position: fixed; inset: auto; margin: 0; left: 50%; top: calc(58px + env(safe-area-inset-top)); transform: translate(-50%, -8px);
+    position: fixed; inset: auto; margin: 0; left: 50%; top: calc(8px + env(safe-area-inset-top)); transform: translate(-50%, -8px);
     display: flex; align-items: center; gap: 6px; padding: 6px 14px; border: none; border-radius: 99px;
-    background: #262b3a; color: #f2f4fa; font-size: 14px; box-shadow: 0 6px 24px rgba(0, 0, 0, .3); opacity: 0; pointer-events: none; transition: opacity .2s, transform .2s; z-index: 51; font-variant-numeric: tabular-nums; white-space: nowrap;
+    background: #262b3a; color: #f2f4fa; font-size: 14px; box-shadow: 0 6px 24px rgba(0, 0, 0, .3); opacity: 0; pointer-events: none; transition: opacity .2s, transform .2s, top .2s; z-index: 51; font-variant-numeric: tabular-nums; white-space: nowrap;
 }
 .ptoast.show { opacity: 1; transform: translate(-50%, 0); }
 .ptoast .ic { width: 16px; height: 16px; }
@@ -660,8 +664,9 @@ h3.sub { font-size: 13px; color: var(--muted); margin: 14px 0 6px; font-weight: 
 .sheet .floor.done { background: color-mix(in srgb, var(--good) 14%, var(--tile)); }
 .sheet .floor .ic { position: absolute; right: -4px; bottom: -4px; width: 18px; height: 18px; padding: 2px; border-radius: 50%; background: var(--good); color: #fff; }
 .drops { display: flex; gap: 6px; flex-wrap: wrap; }
-.spots { display: flex; gap: 8px; flex-wrap: wrap; }
-.spot { display: inline-flex; align-items: center; gap: 6px; padding: 8px 14px; border-radius: 99px; border: 1.5px solid var(--line); background: var(--panel); font-weight: 700; }
+.spots { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.spot { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; min-width: 0; padding: 8px 4px; border-radius: 14px; border: 1.5px solid var(--line); background: var(--panel); font-weight: 700; font-size: 12px; line-height: 1.3; text-align: center; }
+.spot span { overflow-wrap: anywhere; }
 .spot .ic { width: 18px; height: 18px; color: #e0a23a; }
 .spot.sel { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, var(--panel)); }
 .tower-next { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 700; }
@@ -783,8 +788,6 @@ h3.sub { font-size: 13px; color: var(--muted); margin: 14px 0 6px; font-weight: 
 .news-body h3 { font-size: 16px; display: flex; gap: 6px; align-items: center; }
 .news-hp { display: flex; align-items: center; gap: 8px; }
 .news-hp b { min-width: 3.5em; text-align: right; }
-/* 戦いの全画面では通知を敵の絵の上に出す */
-body:has(#app.full) .toast { bottom: auto; top: calc(140px + env(safe-area-inset-top)); }
 
 /* 図鑑 */
 .dex-top { display: flex; flex-direction: column; gap: 8px; padding: 14px; margin-bottom: 6px; border-radius: 16px; background: var(--panel); box-shadow: var(--shadow); }

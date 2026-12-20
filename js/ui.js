@@ -14,7 +14,7 @@ function fmtDur(sec) {
 
 let app = 'home';         // 開いているアプリ。home はホーム画面
 let full = false;         // 戦いの画面を大きく出しているか
-let openGate = null;      // マップで選んでいるゲート。深層は 'deep'、修行場は 'train'、塔は 'tower'
+let openGate = null;      // マップで選んでいるゲート。深層は 'deep'、修行場は 'train'、塔は 'tower'、宝物庫は 'vault'、闘技場は 'arena'
 let trainEl = 'fire';     // 修行場で選んでいる属性
 let bagTab = 'grid';
 const DIALOG_GUARD_MS = 400;
@@ -63,11 +63,18 @@ function toast(msg, kind = '') {
     el.innerHTML = msg;
     el.className = 'toast show ' + kind;
     if (el.showPopover) { try { el.hidePopover(); } catch (e) { /* 先へ */ } try { el.showPopover(); } catch (e) { /* 先へ */ } }
+    stackToasts();
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => {
         el.classList.remove('show');
+        stackToasts();
         if (el.hidePopover) setTimeout(() => { try { if (!el.classList.contains('show')) el.hidePopover(); } catch (e) { /* 先へ */ } }, 250);
     }, 2600);
+}
+// 通知と戦力の変化がどちらも出ているときは、戦力の変化を通知の下へずらす
+function stackToasts() {
+    const t = $('toast'), p = $('powerToast');
+    p.style.top = t.classList.contains('show') ? `${Math.round(t.getBoundingClientRect().bottom + 6)}px` : '';
 }
 
 // ---------- ダイアログ ----------
@@ -102,6 +109,7 @@ const skillText = (s) => `${SKILL_KINDS[s.kind].name} ${SKILL_KINDS[s.kind].labe
 const pct = (v) => `${Math.round(v * 1000) / 10}%`;
 // 目安の戦力
 const recPower = (d) => Math.round(enemyHp(d) * 0.9 + enemyAtk(d) * 2);
+const arenaRec = (A) => Math.round(recPower(A.d) * ARENA_REC);
 // 目安と比べた手ごたえ
 const tone = (pw, rec) => (pw >= rec ? 'ok' : pw >= rec * 0.75 ? 'near' : 'hard');
 
@@ -393,17 +401,17 @@ function arenaSheet(pw, warn) {
         <div class="sheet-head">${icon('sword')}<b>闘技場 ${A.name}</b><span class="gprog">${state.arena}/${ARENA.length} 優勝</span></div>
         <div class="floors">${ARENA.map((x, i) => {
             const n = i + 1;
-            return `<button class="floor t-${tone(pw, recPower(x.d))} ${n <= state.arena ? 'done' : ''} ${n === k ? 'cur' : ''}" data-act="arenak" data-id="${n}" ${arenaOpen(n) ? '' : 'disabled'} aria-label="${x.name}"><b>${n}</b>${n <= state.arena ? icon('check') : ''}</button>`;
+            return `<button class="floor t-${tone(pw, arenaRec(x))} ${n <= state.arena ? 'done' : ''} ${n === k ? 'cur' : ''}" data-act="arenak" data-id="${n}" ${arenaOpen(n) ? '' : 'disabled'} aria-label="${x.name}"><b>${n}</b>${n <= state.arena ? icon('check') : ''}</button>`;
         }).join('')}</div>
         <ol class="fighters">${A.fighters.map(([name, shape, el, trait], i) => `<li>${elMark(el, 'sm')}<b>${esc(name)}</b>${i === A.fighters.length - 1 ? '<span class="tag">王者</span>' : ''}<span class="tag trait">${TRAITS[trait].name}</span></li>`).join('')}</ol>
         <p class="tower-next">${icon('gift')}<span>${k <= state.arena ? '優勝ずみ。勝ち抜くたびに円と魔石' : `初めての優勝で ${fmt(r.yen)} 円・${esc(ITEM_BY_ID.whet.name)} ${r.whet}・${esc(ITEM_BY_ID.awk.name)} ${r.awk}・お守り`}</span></p>
         <p class="muted">${A.fighters.length} 体と休まず続けて戦う。体力は戻らない。${lock ? `ゲートを ${lock.open} か所越えると${lock.name}が開く。` : ''}</p>
         ${warn ? `<div class="uses">${warn}</div>` : ''}
-        <button class="btn primary go" data-act="arena" data-id="${k}">${icon('play')}<span>${A.name}に出る</span><small class="rec t-${tone(pw, recPower(A.d))}">目安 ${fmt(recPower(A.d))}</small></button></div>`;
+        <button class="btn primary go" data-act="arena" data-id="${k}">${icon('play')}<span>${A.name}に出る</span><small class="rec t-${tone(pw, arenaRec(A))}">目安 ${fmt(arenaRec(A))}</small></button></div>`;
 }
 // 地図の下の、特別な場所の札
 const SPOTS = [
-    { id: 'train', name: '属性の修行場', icon: 'star', open: () => trainOpen(1) },
+    { id: 'train', name: '属性の修行場', short: '修行場', icon: 'star', open: () => trainOpen(1) },
     { id: 'tower', name: '試練の塔', icon: 'flag', open: () => towerOpen() },
     { id: 'vault', name: '宝物庫', icon: 'gift', open: () => vaultOpen() },
     { id: 'arena', name: '闘技場', icon: 'sword', open: () => arenaOpen(1) },
@@ -412,7 +420,7 @@ const spotOpen = (id) => SPOTS.some((s) => s.id === id && s.open());
 function spotRow() {
     const list = SPOTS.filter((s) => s.open());
     if (!list.length) return '';
-    return `<div class="spots">${list.map((s) => `<button class="spot ${openGate === s.id ? 'sel' : ''}" data-act="gate" data-id="${s.id}">${icon(s.icon)}<span>${s.name}</span></button>`).join('')}</div>`;
+    return `<div class="spots">${list.map((s) => `<button class="spot ${openGate === s.id ? 'sel' : ''}" data-act="gate" data-id="${s.id}">${icon(s.icon)}<span>${s.short || s.name}</span></button>`).join('')}</div>`;
 }
 function renderMap() {
     if (openGate === null || (openGate === 'deep' && !deepOpen()) || (typeof openGate === 'string' && openGate !== 'deep' && !spotOpen(openGate))) openGate = suggestGate();
@@ -564,7 +572,7 @@ function renderGearDialog() {
         const sub = armor ? `Lv ${state.armors[x.id].lv}・守り ${pct(armorDefAt(x, state.armors[x.id].lv))}` : `Lv ${charmLv(x.id)}`;
         return `<button class="wtile gear ${sel ? 'sel' : ''}" data-act="gearpick" data-id="${x.id}" data-key="g-${x.id}">${armor ? armorArt(x.id) : charmArt(x.id)}${armor ? elMark(x.el, 'corner') : ''}<span class="wname">${esc(x.name)}</span><span class="wlv">${sub}</span>${sel ? '<span class="slot-tag">付けている</span>' : ''}</button>`;
     }).join('');
-    const empty = armor ? '防具はダンジョンの敵がまれに落とします。主ほど落としやすい。' : 'お守りは敵がまれに落とします。レイドの大物ほど落としやすい。';
+    const empty = armor ? '防具はダンジョンの敵がまれに落とします。主ほど落としやすい。属性の修行場の報酬にもなります。' : 'お守りは敵がまれに落とします。レイドの大物ほど落としやすい。修行場・試練の塔・闘技場の報酬にもなります。';
     const html = `${dlgHead(armor ? '防具' : 'お守り')}
     <div class="dlg-body">
         ${top}
@@ -700,6 +708,9 @@ const GOAL_SAY = {
     play: (n) => `あと ${n} 時間、ずっと一緒にいてくれる？ 探索してるあいだ、ずっと見てるから。`,
     board: (n) => `訓練で素質を ${n} 個伸ばしたら、ぜひ教えてください。成長の章を書きたいのです。`,
     fame: (n) => `世間で ${HUNTER_RANKS[n]} ランク級だと噂されるようになったら、特集を組ませてください。`,
+    tower: (n) => `試練の塔の ${n} 階まで登ってみろ。`,
+    arena: (n) => `闘技場の${ARENA[n - 1].name}で優勝するところ、見てみたいです！`,
+    vault: (n) => `宝物庫を ${n} 回開けたら、中身の話を聞かせとくれ。`,
 };
 // 依頼を果たしたときの、こちらからの報告
 const GOAL_REPORT = {
@@ -718,6 +729,9 @@ const GOAL_REPORT = {
     play: (n) => `探索を ${n} 時間続けたよ。`,
     board: (n) => `訓練で素質を ${n} 個伸ばしました。`,
     fame: () => '特集の件、そろそろどうでしょう。',
+    tower: (n) => `試練の塔の ${n} 階まで登りました。`,
+    arena: (n) => `闘技場の${ARENA[n - 1].name}で優勝しました。`,
+    vault: (n) => `宝物庫を ${n} 回開けました。`,
 };
 const chatName = (text) => text.replaceAll('{name}', heroName());
 // 会話の一つのメッセージの文
@@ -798,7 +812,7 @@ function renderGoals() {
 
 // 遊んだ記録
 const renderRecords = () => `<h3 class="sub">記録</h3><dl class="statl card">
-    <dt>倒した敵</dt><dd>${fmt(state.stats.kills)}</dd><dt>クリア</dt><dd>${fmt(state.stats.stages)}</dd><dt>レイド</dt><dd>${fmt(state.stats.raids)}</dd><dt>レア</dt><dd>${fmt(state.stats.rare)}</dd><dt>遊んだ時間</dt><dd>${fmtDur(state.stats.playSec)}</dd></dl>`;
+    <dt>倒した敵</dt><dd>${fmt(state.stats.kills)}</dd><dt>クリア</dt><dd>${fmt(state.stats.stages)}</dd><dt>レイド</dt><dd>${fmt(state.stats.raids)}</dd><dt>レア</dt><dd>${fmt(state.stats.rare)}</dd><dt>試練の塔</dt><dd>${state.towerMax ? `${fmt(state.towerMax)} 階` : 'まだ'}</dd><dt>闘技場</dt><dd>${state.arena ? `${ARENA[state.arena - 1].name}で優勝` : 'まだ'}</dd><dt>宝物庫</dt><dd>${fmt(state.stats.vaults)} 回</dd><dt>遊んだ時間</dt><dd>${fmtDur(state.stats.playSec)}</dd></dl>`;
 
 // ---------- ホーム ----------
 // スマホのアプリ。色は本物のアプリのようにアプリごとに変える
@@ -850,6 +864,7 @@ function checkPower() {
         el.innerHTML = `<span>戦力</span><span>${fmt(shownPower)}</span>${icon('arrow')}<b>${fmt(p)}</b>`;
         el.className = 'ptoast show ' + (p > shownPower ? 'up' : 'down');
         if (el.showPopover) { try { el.hidePopover(); } catch (e) { /* 先へ */ } try { el.showPopover(); } catch (e) { /* 先へ */ } }
+        stackToasts();
         clearTimeout(powerTimer);
         powerTimer = setTimeout(() => {
             el.classList.remove('show');
@@ -950,7 +965,7 @@ function renderItemDialog() {
     WEAPONS.forEach((w) => {
         if ([0, 1, 2, 3].some((s) => uncapCost(w, s).need[itemId]) && state.dex[w.id]) uses.push(`${w.name}の上限解放`);
     });
-    if (it.exp) uses.push(`武器の経験 ${fmt(it.exp)}`);
+    if (it.exp) uses.push(`武器と防具の経験 ${fmt(it.exp)}`);
     const html = `${dlgHead(esc(it.name))}
     <div class="dlg-body">
         <div class="item-top">${itemArt(itemId, 'lg')}<div><p>${esc(it.desc)}</p><p class="muted"><span class="rtag r${it.rarity}">${RARITY[it.rarity].name}</span>・今日の相場 ${Math.round(marketRate(itemId) * 100)}%</p><p>持っている数 <b>${fmt(n)}</b></p></div></div>
@@ -1188,7 +1203,6 @@ function drainEvents() {
 
 // ---------- 操作 ----------
 function startFrom(q, keep = false) {
-    if (battle && !battle.over && battle.q.kind === 'raid' && !sameQuest(battle.q, q)) { /* レイドの途中でもほかへ行ける */ }
     if (!startQuest(q, keep)) { toast('まだ入れません', 'bad'); return false; }
     full = true;
     autoAt = Date.now();
@@ -1202,7 +1216,7 @@ function onAct(btn) {
         case 'tower': startFrom({ kind: 'tower', n: Number(btn.dataset.n) }); break;
         case 'vault': {
             const r = openVault(Number(id));
-            if (r) { vaultLast = { ...r, seq: (vaultLast ? vaultLast.seq : 0) + 1 }; toast('宝物庫を開けた', 'rare'); }
+            if (r) vaultLast = { ...r, seq: (vaultLast ? vaultLast.seq : 0) + 1 };
             break;
         }
         case 'vaultg': vaultG = Number(id); changed = false; break;
@@ -1424,10 +1438,10 @@ function bindEvents() {
     window.addEventListener('keydown', (e) => {
         if (e.target && (e.target.tagName === 'TEXTAREA' || e.target.tagName === 'INPUT')) return;
         if (e.code !== 'Space' && e.code !== 'Enter') return;
-        if (anyDialogOpen() || !battle || !full) return;
+        if (anyDialogOpen() || !battle || !full || battle.over) return;
         e.preventDefault();
         if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
-        if (!e.repeat && !battle.over) { act_('attack'); drainEvents(); renderAll(); }
+        if (!e.repeat) { act_('attack'); drainEvents(); renderAll(); }
     });
     ['weaponDialog', 'pickDialog', 'gearDialog', 'itemDialog', 'noticeDialog', 'syncDialog', 'storyDialog', 'heroDialog'].forEach((id) => {
         const d = $(id);

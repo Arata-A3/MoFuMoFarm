@@ -813,6 +813,10 @@ test('特別な場所: 宝物庫は鍵を使うと敵なしですぐ開き、選
         ok(have(stoneFor(vaultD(maxD()))) - s0 >= 12, '魔石が多い');
         ok(document.querySelector('.vault-got'), '中身が出る');
         document.querySelector('.go[data-act=vault]').click(); eq(have('vkey'), 1, '続けて開けられる');
+        eq(state.stats.vaults, 2, '開けた回数を数える'); eq(goalValue(GOAL_BY_ID.vault1), 2, '宝物庫の依頼が進む');
+        eq(mergeState(JSON.parse(JSON.stringify(state))).stats.vaults, 2, '開けた回数は残る');
+        state.towerMax = 12; state.arena = 2; ok(goalReady(GOAL_BY_ID.tower10) && goalReady(GOAL_BY_ID.arena2) && !goalReady(GOAL_BY_ID.arena3), '塔と闘技場の依頼');
+        GOALS.forEach((g) => { ok(CHAT[g.who].thanks[g.type] && GOAL_SAY[g.type] && GOAL_REPORT[g.type], g.type + ' の文がある'); });
         const keep = { ...KEY_DROP }; KEY_DROP.quest = 1;
         startQuest({ kind: 'gate', g: 0, f: 1 });
         ${winOnce}
@@ -1004,6 +1008,20 @@ for (const [w, h] of [[320, 640], [360, 640], [390, 844], [844, 390], [1366, 768
     });
 }
 
+test('見た目: 幅 320 で被ダメージの数字が体力の数字に重ならず、結果のボタンが 1 行', async () => {
+    await open({ width: 320, height: 640 });
+    await run(`
+        ${STRONG}
+        startFrom({ kind: 'gate', g: 0, f: 1 }); battle.lastHurt = { dmg: 123456, special: true }; renderAll();
+        const p = rect(document.querySelector('.pop.hurt')), h = rect(document.querySelector('.hp-row b'));
+        ok(p.bottom <= h.top + 2 || p.right <= h.left || p.left >= h.right, '被ダメージと体力が重なる ' + JSON.stringify([p, h].map((r) => [r.left, r.top, r.right, r.bottom].map(Math.round))));
+        ${winOnce.replace(/`/g, '\`')} renderAll();
+        const bs = [...document.querySelectorAll('.bt-foot .acts .btn')];
+        ok(bs.length >= 2 && bs.every((b) => rect(b).height < 70), '結果のボタンが折り返す');
+        const e = new KeyboardEvent('keydown', { code: 'Enter', cancelable: true, bubbles: true });
+        window.dispatchEvent(e); ok(!e.defaultPrevented, '戦いが終わるとキーで結果のボタンを押せる');
+    `);
+});
 test('文字: 絵文字と括弧の補足がない', async () => {
     await open();
     await run(`

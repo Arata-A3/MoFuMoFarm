@@ -1,7 +1,7 @@
 // ゲームの中身: 状態・戦い・落とし物・レイド・武器の強化・保存
 'use strict';
 
-const APP_VERSION = '3.37';
+const APP_VERSION = '3.38';
 const SAVE_VERSION = 2;
 const AUTO_MS = 600;           // オートで 1 回動くまでの間
 const AUTO_CATCHUP = 6000;     // 裏に回っていた分をまとめて動かす上限の回数
@@ -43,7 +43,7 @@ function makeDefault() {
         story: {},
         goals: {},
         chat: {},
-        stats: { kills: 0, stages: 0, raids: 0, rare: 0, sold: 0, playSec: 0, started: Date.now() },
+        stats: { kills: 0, stages: 0, raids: 0, rare: 0, sold: 0, vaults: 0, playSec: 0, started: Date.now() },
         settings: { theme: 'auto' },
         lastTick: Date.now(),
     };
@@ -406,8 +406,7 @@ function resetBoard() {
 }
 
 // ---------- クエスト ----------
-const gateOpen = () => true;
-const floorOpen = (g, f) => gateOpen(g) && f <= state.cleared[g] + 1;
+const floorOpen = (g, f) => f <= state.cleared[g] + 1;
 const deepOpen = () => state.cleared[GATES.length - 1] >= FLOORS;
 const gatesCleared = () => state.cleared.filter((c) => c >= FLOORS).length;
 function maxD() {
@@ -438,6 +437,7 @@ function openVault(g) {
     state.yen += yen;
     Object.entries(got).forEach(([id, n]) => addItem(id, n));
     state.stats.rare += Object.keys(got).filter((id) => ITEM_BY_ID[id].rarity >= 3).length;
+    state.stats.vaults++;
     return { g, yen, got };
 }
 const trainOpen = (lv) => !!TRAIN_LVS[lv - 1] && gatesCleared() >= TRAIN_LVS[lv - 1].open;
@@ -1062,6 +1062,9 @@ function goalValue(g) {
         case 'abil': return Object.keys(state.abil).length;
         case 'play': return Math.floor(state.stats.playSec / 3600);
         case 'board': return Object.keys(state.board).length;
+        case 'tower': return state.towerMax;
+        case 'arena': return state.arena;
+        case 'vault': return state.stats.vaults;
         default: return 0;
     }
 }
@@ -1401,7 +1404,7 @@ function mergeState(p) {
         else if (c.ex && CHAT[who].confess) s.chat[who].ex = 1;
     });
     const st = obj(p.stats);
-    ['kills', 'stages', 'raids', 'rare', 'sold', 'playSec'].forEach((k) => { s.stats[k] = num(st[k]); });
+    ['kills', 'stages', 'raids', 'rare', 'sold', 'vaults', 'playSec'].forEach((k) => { s.stats[k] = num(st[k]); });
     s.stats.started = num(st.started, s.stats.started);
     const set = obj(p.settings);
     if (['auto', 'light', 'dark'].includes(set.theme)) s.settings.theme = set.theme;
