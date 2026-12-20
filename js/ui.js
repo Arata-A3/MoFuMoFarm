@@ -78,10 +78,13 @@ function stackToasts() {
     const t = $('toast'), p = $('powerToast'), top = toastTop();
     p.style.top = t.classList.contains('show') ? `${Math.round(t.getBoundingClientRect().bottom + 6)}px` : top === null ? '' : `${top}px`;
 }
-// 戦いの画面を開いているときは、見出しの下の位置
+// 戦いの画面では敵の体力の下、ほかの画面では時計と見出しの下に出す
 function toastTop() {
-    const h = document.querySelector('#app.full .bt-head');
-    return h ? Math.round(h.getBoundingClientRect().bottom + 6) : null;
+    const h = document.querySelector('#app.full .ehp') || document.querySelector('#app.full .bt-head')
+        || document.querySelector('#appBar:not([hidden])') || document.querySelector('.sbar');
+    if (!h) return null;
+    const r = h.getBoundingClientRect();
+    return r.height ? Math.round(r.bottom + 6) : null;
 }
 
 // ---------- ダイアログ ----------
@@ -1204,7 +1207,7 @@ function drainEvents() {
         any = true;
         if (ev.type === 'rank') {
             const g = ev.got;
-            toast(`昇格試験に合格<br>公認ランク ${HUNTER_RANKS[ev.r]}・支給 ${fmt(g.yen)} 円・${ITEM_BY_ID.whet.name} ${g.whet} 個・${ITEM_BY_ID.awk.name} ${g.awk} 個`, 'rare');
+            toast(`昇格試験に合格<br><span class="nw">公認ランク ${HUNTER_RANKS[ev.r]}</span>・支給 ${prizeText(g)}`, 'rare');
             continue;
         }
         if (ev.type === 'examFail') { toast(`昇格試験は不合格<br>${esc(ev.why)}`, 'bad'); continue; }
@@ -1489,6 +1492,11 @@ function bindEvents() {
         e.preventDefault();
         if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
         if (!e.repeat) { act_('attack'); drainEvents(); renderAll(); }
+    });
+    // 離したときも止める（止めないと、フォーカスの残ったボタンがもう一度押される）
+    window.addEventListener('keyup', (e) => {
+        if (e.target && (e.target.tagName === 'TEXTAREA' || e.target.tagName === 'INPUT')) return;
+        if (e.code === 'Space' && battle && full && !anyDialogOpen()) e.preventDefault();
     });
     ['weaponDialog', 'pickDialog', 'gearDialog', 'itemDialog', 'noticeDialog', 'syncDialog', 'storyDialog', 'heroDialog'].forEach((id) => {
         const d = $(id);

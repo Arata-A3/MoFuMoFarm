@@ -1034,6 +1034,7 @@ const FILL = `
     grid().subs = state.weapons.slice(1, 6).map(w => w.uid);
     spawnRaid('fire'); spawnRaid('dark'); state.raids[0].hp = state.raids[0].maxHp * 0.4;
     state.goals.power500 = true; Object.keys(STORY).forEach(k => { state.story[k] = true; });
+    state.bountyNext = Date.now() + 9e9; shownPower = null; events.length = 0;
     renderAll();`;
 for (const [w, h] of [[320, 640], [360, 640], [390, 844], [844, 390], [1366, 768]]) {
     test(`見た目: 幅 ${w}×${h} で横にはみ出さず、タブを替えても枠が動かない`, async () => {
@@ -1119,7 +1120,7 @@ if (process.env.SHOTS) {
     });
     test('撮影 賞金首', async () => {
         await open();
-        await run(FILL + `for (let i = 0; i < 6; i++) state.cleared[i] = FLOORS; state.runs[3] = 42; state.stats.stages = 420; maybeBounty(); state.bounty.g = 3; state.bounty.f = 2; drainEvents(); openApp('news');`);
+        await run(FILL + `for (let i = 0; i < 6; i++) state.cleared[i] = FLOORS; state.runs[3] = 42; state.stats.stages = 420; state.bountyNext = 0; maybeBounty(); state.bounty.g = 3; state.bounty.f = 2; drainEvents(); openApp('news');`);
         await sleep(200); await shot('bounty-news');
         await run(`openApp('map'); openGate = 3; renderAll();`); await sleep(200); await shot('bounty-map');
         await run(`openApp('status');`); await sleep(200); await shot('bounty-status');
