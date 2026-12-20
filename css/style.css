@@ -47,6 +47,8 @@ body {
     background: var(--bg); color: var(--text);
     font-family: "BIZ UDPGothic", "Hiragino Sans", "Yu Gothic UI", "Meiryo", system-ui, sans-serif;
     font-size: 15px; line-height: 1.5;
+    /* 日本語を語のまとまりで改行する */
+    word-break: auto-phrase; line-break: strict; overflow-wrap: break-word; text-wrap: pretty;
     user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent;
 }
 button { font: inherit; color: inherit; touch-action: manipulation; cursor: pointer; }
