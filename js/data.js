@@ -138,6 +138,22 @@ const VAULT = {
 const vaultD = (top) => Math.max(3, top - 3);
 const KEY_DROP = { quest: 0.04, boss: 0.12 };
 
+// ---------- 特別な場所: 闘技場 ----------
+// 階級ごとに 4 体と休まず続けて戦う。最後は王者。初めて勝ち抜くと大きなごほうび
+// 選手: [名前, 形, 属性, 個性]
+const ARENA = [
+    { name: '新人戦', d: 15, open: 3, fighters: [['跳ねるポヨ', 'blob', 'water', 'regen'], ['はぐれ狼のジン', 'beast', 'earth', 'swift'], ['石頭のゴロ', 'golem', 'earth', 'harden'], ['新人王ミケ', 'beast', 'fire', 'double']] },
+    { name: '二部', d: 25, open: 5, fighters: [['毒針のサソリ丸', 'bug', 'earth', 'poison'], ['ひとつ目のギョロ', 'eye', 'light', 'glare'], ['影踏みのクロ', 'ghost', 'dark', 'phase'], ['大蛇のウワバミ', 'serpent', 'water', 'bind']] },
+    { name: '一部', d: 35, open: 7, fighters: [['鉄壁のガンテツ', 'golem', 'fire', 'harden'], ['疾風のハヤテ', 'bird', 'wind', 'double'], ['軍曹ストーン', 'knight', 'light', 'rally'], ['火吹きのドラ', 'dragon', 'fire', 'burn']] },
+    { name: '選抜', d: 45, open: 9, fighters: [['千の目のセンリ', 'eye', 'dark', 'glare'], ['幽鬼のシズカ', 'ghost', 'water', 'phase'], ['不死身のゼリー', 'blob', 'light', 'regen'], ['銀狼のフェン', 'beast', 'wind', 'swift']] },
+    { name: '王座戦', d: 55, open: 11, fighters: [['雷鳥のイカヅチ', 'bird', 'wind', 'double'], ['大百足のムカデ王', 'bug', 'dark', 'poison'], ['白騎士アルバ', 'knight', 'light', 'rally'], ['王者リュウゼツ', 'dragon', 'dark', 'burn']] },
+];
+const ARENA_HP = 2;    // 選手の体力。ふつうの敵の何倍か
+const ARENA_ATK = 1.2;
+const ARENA_YEN = 3;   // 勝ち抜いたときの円と経験の倍率
+const ARENA_CHARM = 0.15;
+const arenaReward = (k) => ({ yen: stageYen(ARENA[k - 1].d) * 20, whet: k + 1, awk: k + 1 });
+
 // 敵の個性。形ごとに 1 つ
 const TRAITS = {
     regen: { name: '再生', desc: '毎ターン体力が少し戻る', v: 0.04 },

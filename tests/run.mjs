@@ -819,6 +819,30 @@ test('特別な場所: 宝物庫は鍵で入り、円と魔石が多い', async 
     `);
 });
 
+test('特別な場所: 闘技場は名前つきの選手と続けて戦い、初めての優勝でごほうび', async () => {
+    await open();
+    await run(`
+        ${STRONG}
+        ok(!startQuest({ kind: 'arena', k: 1 }), 'まだ出られない');
+        for (let i = 0; i < 3; i++) state.cleared[i] = FLOORS; openApp('map');
+        document.querySelector('[data-act=gate][data-id=arena]').click();
+        ok(document.querySelector('.fighters').textContent.includes('新人王ミケ'), '選手が見える');
+        ok(document.querySelector('[data-act=arenak][data-id="2"]').disabled, '二部はまだ');
+        document.querySelector('.go[data-act=arena]').click();
+        eq(battle.waves, 4, '4 体と戦う'); eq(battle.enemy.name, '跳ねるポヨ', '一人目'); eq(battle.enemy.trait, 'regen', '選手ごとの個性');
+        battle.php = battle.pmax = 1e12; battle.st.atk = 1e9;
+        battle.enemy.hp = 1; act('attack'); const hpAfter = battle.php;
+        eq(battle.enemy.name, 'はぐれ狼のジン', '休まず二人目'); eq(battle.php, hpAfter, '体力は戻らない');
+        ${winOnce}
+        ok(battle.over === 'win' && battle.reward && battle.gear.length, '初めての優勝でごほうび'); eq(state.arena, 1, '優勝を覚える');
+        full = true; renderAll(); ok(document.querySelector('.result').textContent.includes('新人戦優勝'), '結果に出る'); closeBattle();
+        startQuest({ kind: 'arena', k: 1 }); battle.php = battle.pmax = 1e12; battle.st.atk = 1e9;
+        { ${winOnce} }
+        ok(!battle.reward, 'ごほうびは初めての 1 回だけ'); closeBattle();
+        eq(mergeState(JSON.parse(JSON.stringify(state))).arena, 1, '保存される');
+    `);
+});
+
 test('装備: 防具とお守りを拾い、付けて、効く', async () => {
     await open();
     await run(`
@@ -1013,7 +1037,7 @@ if (process.env.SHOTS) {
                     if (tag !== 'phone' && !['home', 'map', 'status'].includes(t)) continue;
                     if (t === 'board') await run(`boardSel = '1,3';`);
                     await run(`openApp('${t}'); if ('${t}' === 'map') { openGate = 3; renderAll(); }`); await sleep(150); await shot(`${tag}-${theme}-${t}`);
-                    if (t === 'map' && tag === 'phone') { await run(`openGate = 'train'; trainEl = 'water'; renderAll();`); await sleep(150); await shot(`${tag}-${theme}-train`); await run(`openGate = 'tower'; renderAll();`); await sleep(150); await shot(`${tag}-${theme}-tower`); await run(`give('vkey', 3); openGate = 'vault'; renderAll();`); await sleep(150); await shot(`${tag}-${theme}-vault`); }
+                    if (t === 'map' && tag === 'phone') { await run(`openGate = 'train'; trainEl = 'water'; renderAll();`); await sleep(150); await shot(`${tag}-${theme}-train`); await run(`openGate = 'tower'; renderAll();`); await sleep(150); await shot(`${tag}-${theme}-tower`); await run(`give('vkey', 3); openGate = 'vault'; renderAll();`); await sleep(150); await shot(`${tag}-${theme}-vault`); await run(`openGate = 'arena'; renderAll();`); await sleep(150); await shot(`${tag}-${theme}-arena`); }
                 }
                 if (tag === 'phone') { await run(`gainGear('armor', 'a3', 1); gainGear('armor', 'a0', 1); gainGear('charm', 'luck', 1); gainGear('charm', 'ward', 1); bagTab = 'grid'; openApp('bag'); openGear('armor');`); await sleep(150); await shot(`${tag}-${theme}-gear-armor`); await run(`openGear('charm');`); await sleep(150); await shot(`${tag}-${theme}-gear-charm`); await run(`$('gearDialog').close();`); }
                 if (tag === 'phone' || tag === 'small') for (const b of ['grid', 'weapons', 'items']) { await run(`bagTab = '${b}'; openApp('bag');`); await sleep(150); await shot(`${tag}-${theme}-bag-${b}`); }

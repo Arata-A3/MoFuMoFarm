@@ -247,7 +247,7 @@ function resultPanel() {
             ${b.weapons.length ? `<div class="uses">${b.weapons.map((id) => `<span class="chip rare-hit">${weaponArt(id, 'sm')}<span>${esc(WEAPON_BY_ID[id].name)}</span>${rarTag(WEAPON_BY_ID[id].rar)}</span>`).join('')}</div>` : ''}
             ${(b.gear || []).length ? `<div class="uses">${b.gear.map(gearChip).join('')}</div>` : ''}
             <div class="uses">${got.map(([id, n]) => itemChip(id, n)).join('') || '<span class="muted">素材はなし</span>'}</div>
-            ${b.reward ? `<p class="good">${q.n} 階を越えたごほうび ${fmt(b.reward.yen)} 円・${esc(ITEM_BY_ID.whet.name)} ${b.reward.whet}・${esc(ITEM_BY_ID.awk.name)} ${b.reward.awk}</p>` : ''}
+            ${b.reward ? `<p class="good">${esc(b.reward.label)} ${fmt(b.reward.yen)} 円・${esc(ITEM_BY_ID.whet.name)} ${b.reward.whet}・${esc(ITEM_BY_ID.awk.name)} ${b.reward.awk}</p>` : ''}
             ${b.ups.length ? `<p class="good">素質 +${b.ups.length}</p>` : ''}
             ${b.offer ? `<p class="good">${esc(CLIENTS[b.offer.who])}の指名を果たした  依頼料 ${fmt(b.offer.yen)} 円</p>` : ''}
             ${b.newOffer ? `<p class="raid-note">${icon('flag')}<span>${esc(CLIENTS[b.newOffer.who])}から指名の依頼</span></p>` : ''}
@@ -313,6 +313,7 @@ function gateSheet(pw) {
     if (openGate === 'train') return trainSheet(pw, warn);
     if (openGate === 'tower') return towerSheet(pw, warn);
     if (openGate === 'vault') return vaultSheet(pw, warn);
+    if (openGate === 'arena') return arenaSheet(pw, warn);
     if (openGate === 'deep') {
         const n = state.deepMax + 1;
         const fl = [Math.max(1, n - 1), n].filter((v, i, a) => a.indexOf(v) === i);
@@ -378,11 +379,31 @@ function vaultSheet(pw, warn) {
         ${warn ? `<div class="uses">${warn}</div>` : ''}
         <button class="btn primary go" data-act="vault" ${keys > 0 ? '' : 'disabled'}>${icon('play')}<span>${keys > 0 ? '鍵を使って入る' : '鍵がない'}</span><small class="rec t-${tone(pw, recPower(d))}">目安 ${fmt(recPower(d))}</small></button></div>`;
 }
+// 闘技場のカード。階級を選んで、出てくる選手を見る
+let arenaK = null;
+function arenaSheet(pw, warn) {
+    const top = ARENA.filter((A, i) => arenaOpen(i + 1)).length;
+    const k = Math.min(arenaK || Math.min(state.arena + 1, top), top), A = ARENA[k - 1];
+    const lock = ARENA[top];
+    const r = arenaReward(k);
+    return `<div class="sheet" data-key="sheet-arena">
+        <div class="sheet-head">${icon('sword')}<b>闘技場 ${A.name}</b><span class="gprog">${state.arena}/${ARENA.length} 優勝</span></div>
+        <div class="floors">${ARENA.map((x, i) => {
+            const n = i + 1;
+            return `<button class="floor t-${tone(pw, recPower(x.d))} ${n <= state.arena ? 'done' : ''} ${n === k ? 'cur' : ''}" data-act="arenak" data-id="${n}" ${arenaOpen(n) ? '' : 'disabled'} aria-label="${x.name}"><b>${n}</b>${n <= state.arena ? icon('check') : ''}</button>`;
+        }).join('')}</div>
+        <ol class="fighters">${A.fighters.map(([name, shape, el, trait], i) => `<li>${elMark(el, 'sm')}<b>${esc(name)}</b>${i === A.fighters.length - 1 ? '<span class="tag">王者</span>' : ''}<span class="tag trait">${TRAITS[trait].name}</span></li>`).join('')}</ol>
+        <p class="tower-next">${icon('gift')}<span>${k <= state.arena ? '優勝ずみ。勝ち抜くたびに円と魔石' : `初めての優勝で ${fmt(r.yen)} 円・${esc(ITEM_BY_ID.whet.name)} ${r.whet}・${esc(ITEM_BY_ID.awk.name)} ${r.awk}・お守り`}</span></p>
+        <p class="muted">${A.fighters.length} 体と休まず続けて戦う。体力は戻らない。${lock ? `ゲートを ${lock.open} か所越えると${lock.name}が開く。` : ''}</p>
+        ${warn ? `<div class="uses">${warn}</div>` : ''}
+        <button class="btn primary go" data-act="arena" data-id="${k}">${icon('play')}<span>${A.name}に出る</span><small class="rec t-${tone(pw, recPower(A.d))}">目安 ${fmt(recPower(A.d))}</small></button></div>`;
+}
 // 地図の下の、特別な場所の札
 const SPOTS = [
     { id: 'train', name: '属性の修行場', icon: 'star', open: () => trainOpen(1) },
     { id: 'tower', name: '試練の塔', icon: 'flag', open: () => towerOpen() },
     { id: 'vault', name: '宝物庫', icon: 'gift', open: () => vaultOpen() },
+    { id: 'arena', name: '闘技場', icon: 'sword', open: () => arenaOpen(1) },
 ];
 const spotOpen = (id) => SPOTS.some((s) => s.id === id && s.open());
 function spotRow() {
@@ -1177,6 +1198,8 @@ function onAct(btn) {
         case 'gate': openGate = id === 'deep' || SPOTS.some((s) => s.id === id) ? id : Number(id); changed = false; break;
         case 'tower': startFrom({ kind: 'tower', n: Number(btn.dataset.n) }); break;
         case 'vault': startFrom({ kind: 'vault' }); break;
+        case 'arenak': arenaK = Number(id); changed = false; break;
+        case 'arena': startFrom({ kind: 'arena', k: Number(id) }); break;
         case 'trainel': trainEl = id; changed = false; break;
         case 'train': startFrom({ kind: 'train', el: btn.dataset.el, lv: Number(btn.dataset.lv) }); break;
         case 'app': openApp(id); return;
