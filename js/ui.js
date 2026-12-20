@@ -332,6 +332,7 @@ function gateSheet(pw) {
         return `<div class="sheet" data-key="sheet-deep">
             <div class="sheet-head">${elMark('dark')}<b>深層</b><span class="gprog">${state.deepMax} 階まで</span></div>
             <div class="floors">${fl.map((f) => `<button class="floor t-${tone(pw, deepRec(f))}" data-act="deep" data-n="${f}"><b>${f}</b></button>`).join('')}</div>
+            <p class="muted">深淵の底から、さらに下へ続く道。対策室もどこまで続くか知らず、下りた階は探索者の記録として残る。5 階ごとに主が出る。</p>
             ${warn ? `<div class="uses">${warn}</div>` : ''}
             <button class="btn primary go" data-act="deep" data-n="${n}">${icon('play')}<span>${n} 階へ出発</span><small class="rec t-${tone(pw, deepRec(n))}">目安 ${fmt(deepRec(n))}</small></button></div>`;
     }
@@ -363,7 +364,7 @@ function trainSheet(pw, warn) {
             return `<button class="floor t-${tone(pw, trainRec(x))} ${lv <= done ? 'done' : ''}" data-act="train" data-el="${el}" data-lv="${lv}" ${ok ? '' : 'disabled'} aria-label="${x.name}"><b>${lv}</b>${lv <= done ? icon('check') : ''}</button>`;
         }).join('')}</div>
         <div class="drops">${armors.map((a) => `<span class="drop">${armorArt(a.id, 'sm')}<b>${esc(a.name)}</b></span>`).join('')}${tW ? `<span class="drop">${weaponArt(tW.id, state.dex[tW.id] ? 'sm' : 'sm shadow')}<b>${state.dex[tW.id] ? esc(tW.name) : '三段から'}</b></span>` : ''}</div>
-        <p class="muted">${EL_BY_ID[el].name}の敵だけが出て、最後に番人が待つ。${lock ? `ゲートを ${lock.open} か所越えると${lock.name}が開く。` : ''}</p>
+        <p class="muted">対策室が訓練のために残している小さなゲート。${EL_BY_ID[el].name}の敵だけが出て、最後に番人が待つ。${lock ? `ゲートを ${lock.open} か所越えると${lock.name}が開く。` : ''}</p>
         ${warn ? `<div class="uses">${warn}</div>` : ''}
         <button class="btn primary go" data-act="train" data-el="${el}" data-lv="${nl}">${icon('play')}<span>${L.name}へ出発</span><small class="rec t-${tone(pw, trainRec(L))}">目安 ${fmt(trainRec(L))}</small></button></div>`;
 }
@@ -377,7 +378,7 @@ function towerSheet(pw, warn) {
         <div class="sheet-head">${icon('flag')}<b>試練の塔</b><span class="gprog">${state.towerMax} 階まで</span></div>
         <div class="floors">${fl.map((f) => `<button class="floor t-${tone(pw, towerRec(f))} ${f % TOWER_EVERY === 0 ? 'bossf' : ''}" data-act="tower" data-n="${f}"><b>${f}</b></button>`).join('')}</div>
         <p class="tower-next">${icon('gift')}<span>${m} 階のごほうび ${fmt(r.yen)} 円・${esc(ITEM_BY_ID.whet.name)} ${r.whet}・${esc(ITEM_BY_ID.awk.name)} ${r.awk}・お守り</span></p>
-        <p class="muted">1 階に敵は 1 体。階ごとに出てくるゲートが変わり、${TOWER_EVERY} 階ごとに主が出る。${n} 階は${elMark(g.el, 'sm')}${esc(g.name)}の敵。</p>
+        <p class="muted">街外れの古い電波塔がゲートになったもの。階ごとにほかのゲートとつながり、敵は 1 体ずつ出る。${TOWER_EVERY} 階ごとに主が待ち、越えると対策室から報奨が出る。${n} 階は${elMark(g.el, 'sm')}${esc(g.name)}の敵。</p>
         ${warn ? `<div class="uses">${warn}</div>` : ''}
         <button class="btn primary go" data-act="tower" data-n="${n}">${icon('play')}<span>${n} 階へ出発</span><small class="rec t-${tone(pw, towerRec(n))}">目安 ${fmt(towerRec(n))}</small></button></div>`;
 }
@@ -409,7 +410,7 @@ function arenaSheet(pw, warn) {
         }).join('')}</div>
         <ol class="fighters">${A.fighters.map(([name, shape, el, trait], i) => `<li>${elMark(el, 'sm')}<b>${esc(name)}</b>${i === A.fighters.length - 1 ? '<span class="tag">王者</span>' : ''}<span class="tag trait">${TRAITS[trait].name}</span></li>`).join('')}</ol>
         <p class="tower-next">${icon('gift')}<span>${k <= state.arena ? '優勝ずみ。勝ち抜くたびに円と魔石' : `初めての優勝で ${fmt(r.yen)} 円・${esc(ITEM_BY_ID.whet.name)} ${r.whet}・${esc(ITEM_BY_ID.awk.name)} ${r.awk}・お守り`}</span></p>
-        <p class="muted">${A.fighters.length} 体と休まず続けて戦う。体力は戻らない。${lock ? `ゲートを ${lock.open} か所越えると${lock.name}が開く。` : ''}</p>
+        <p class="muted">廃競技場にできたゲート。名の知れた怪物たちの影が選手として現れ、探索者が腕を競う。勝ち抜き戦の決まりで ${A.fighters.length} 体と続けて戦い、途中で体力は戻らない。${lock ? `ゲートを ${lock.open} か所越えると${lock.name}が開く。` : ''}</p>
         ${warn ? `<div class="uses">${warn}</div>` : ''}
         <button class="btn primary go" data-act="arena" data-id="${k}">${icon('play')}<span>${A.name}に出る</span><small class="rec t-${tone(pw, arenaRec(A))}">目安 ${fmt(arenaRec(A))}</small></button></div>`;
 }
