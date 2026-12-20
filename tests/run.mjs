@@ -158,7 +158,7 @@ test('データ: 素材・武器・目標・物語が食い違わない', async 
         GATES.forEach((g, i) => { [0, 1, 2, 3].forEach(k => ok(ITEM_BY_ID[matId(i, k)], g.name + ' の素材')); g.enemies.forEach(([n, s]) => ok(s, n)); });
         WEAPONS.forEach(w => { ok(W_TYPES[w.type], w.id + ' の種類'); ok(EL_BY_ID[w.el], w.id + ' の属性'); ok(W_RARITY[w.rar], w.id + ' の珍しさ'); w.skills.forEach(s => ok(SKILL_KINDS[s.kind], w.id + ' のスキル'));
             for (let s = 0; s < STAR_MAX; s++) Object.keys(uncapCost(w, s).need).forEach(id => ok(ITEM_BY_ID[id], w.id + ' の上限解放 ' + id)); });
-        WEAPONS.forEach(w => ok(['drop', 'boss', 'sr', 'raid', 'raidsr'].includes(w.how), w.id + ' の手に入れ方'));
+        WEAPONS.forEach(w => ok(['drop', 'boss', 'sr', 'raid', 'raidsr', 'train'].includes(w.how), w.id + ' の手に入れ方'));
         GOALS.forEach(g => Object.keys(g.reward).forEach(k => ok(k === 'yen' || ITEM_BY_ID[k], g.id + ' の報酬 ' + k)));
         Object.values(STORY).flat().forEach(([who]) => ok(PEOPLE[who], '物語の人 ' + who));
         ABILITIES.forEach(a => ok(a.id === 'slash' || ABIL_NODE[a.id], a.id + ' が盤にある'));
@@ -737,6 +737,35 @@ test('落とし物: 主はまれな武器を、深淵のあとのレイドは最
     `);
 });
 
+test('特別な場所: 属性の修行場は、ゲートを越えると開き、その属性の敵と番人が出る', async () => {
+    await open();
+    await run(`
+        ${STRONG}
+        openApp('map'); ok(!document.querySelector('[data-act=gate][data-id=train]'), 'はじめは無い');
+        ok(!startQuest({ kind: 'train', el: 'fire', lv: 1 }), 'まだ入れない');
+        state.cleared[0] = state.cleared[1] = FLOORS; renderAll();
+        document.querySelector('[data-act=gate][data-id=train]').click();
+        document.querySelector('[data-act=trainel][data-id=light]').click();
+        ok(document.querySelector('.sheet').textContent.includes('光の修行場'), '属性を選べる');
+        ok(document.querySelector('[data-act=train][data-lv="2"]').disabled, '二段はまだ');
+        document.querySelector('.go[data-act=train]').click();
+        ok(battle && battle.q.kind === 'train' && battle.enemy.el === 'light', '光の敵が出る');
+        const keep = { ...TRAIN_DROP }; TRAIN_DROP.armor = 1; TRAIN_DROP.weapon = 1;
+        ${winOnce}
+        ok(battle.over === 'win' && battle.log.some(l => l.text.includes('光の番人')), '最後に番人');
+        ok(battle.gear.some(g => g.kind === 'armor' && g.id === 'a5'), '光の防具が出やすい');
+        ok(!battle.weapons.includes('t_light'), '初段ではここだけの武器は出ない');
+        eq(state.train.light, 1, '越えた段を覚える');
+        state.cleared.fill(FLOORS); closeBattle();
+        startQuest({ kind: 'train', el: 'fire', lv: 3 }); battle.php = battle.pmax = 1e12; battle.st.atk = 1e9;
+        { ${winOnce} }
+        ok(battle.weapons.includes('t_fire'), '三段からここだけの武器 ' + JSON.stringify([battle.q, battle.over, battle.weapons]));
+        Object.assign(TRAIN_DROP, keep); full = true; renderAll();
+        ok(document.querySelector('[data-act=nextfloor]'), '次の段へ'); closeBattle();
+        const saved = JSON.parse(JSON.stringify(state)); const m = mergeState(saved); eq(m.train.fire, 3, '保存される');
+    `);
+});
+
 test('装備: 防具とお守りを拾い、付けて、効く', async () => {
     await open();
     await run(`
@@ -931,6 +960,7 @@ if (process.env.SHOTS) {
                     if (tag !== 'phone' && !['home', 'map', 'status'].includes(t)) continue;
                     if (t === 'board') await run(`boardSel = '1,3';`);
                     await run(`openApp('${t}'); if ('${t}' === 'map') { openGate = 3; renderAll(); }`); await sleep(150); await shot(`${tag}-${theme}-${t}`);
+                    if (t === 'map' && tag === 'phone') { await run(`openGate = 'train'; trainEl = 'water'; renderAll();`); await sleep(150); await shot(`${tag}-${theme}-train`); }
                 }
                 if (tag === 'phone') { await run(`gainGear('armor', 'a3', 1); gainGear('armor', 'a0', 1); gainGear('charm', 'luck', 1); gainGear('charm', 'ward', 1); bagTab = 'grid'; openApp('bag'); openGear('armor');`); await sleep(150); await shot(`${tag}-${theme}-gear-armor`); await run(`openGear('charm');`); await sleep(150); await shot(`${tag}-${theme}-gear-charm`); await run(`$('gearDialog').close();`); }
                 if (tag === 'phone' || tag === 'small') for (const b of ['grid', 'weapons', 'items']) { await run(`bagTab = '${b}'; openApp('bag');`); await sleep(150); await shot(`${tag}-${theme}-bag-${b}`); }

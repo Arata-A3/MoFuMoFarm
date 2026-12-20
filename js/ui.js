@@ -14,7 +14,8 @@ function fmtDur(sec) {
 
 let app = 'home';         // 開いているアプリ。home はホーム画面
 let full = false;         // 戦いの画面を大きく出しているか
-let openGate = null;      // マップで選んでいるゲート。深層は 'deep'
+let openGate = null;      // マップで選んでいるゲート。深層は 'deep'、修行場は 'train'
+let trainEl = 'fire';     // 修行場で選んでいる属性
 let bagTab = 'grid';
 const DIALOG_GUARD_MS = 400;
 window.__mfDialogGuardMs = DIALOG_GUARD_MS;
@@ -257,6 +258,7 @@ function resultPanel() {
     const s = session && session.clears > 1 ? `<p class="muted session">続けて ${session.clears} 回クリア・レア ${session.rares} 回</p>` : '';
     let next = '';
     if (q.kind === 'gate' && b.over === 'win' && q.f < FLOORS) next = `<button class="btn" data-act="nextfloor">${icon('arrow')}<span>${q.f + 1} 階へ</span></button>`;
+    if (q.kind === 'train' && b.over === 'win' && trainOpen(q.lv + 1)) next = `<button class="btn" data-act="nextfloor">${icon('arrow')}<span>${TRAIN_LVS[q.lv].name}へ</span></button>`;
     if (q.kind === 'deep' && b.over === 'win') next = `<button class="btn" data-act="nextfloor">${icon('arrow')}<span>${q.n + 1} 階へ</span></button>`;
     const again = questOpen(q) ? `<button class="btn primary" data-act="again">${icon('repeat')}<span>もう一度</span></button>` : '';
     return `${body}${s}<div class="acts">${again}${next}<button class="btn ghost" data-act="endbattle">${icon('close')}<span>閉じる</span></button></div>`;
@@ -306,6 +308,7 @@ function cityMap(pw) {
 // 選んだゲートのカード。階の札と、次の階へ出発する大きいボタン
 function gateSheet(pw) {
     const warn = [state.debt ? `<span class="chip lack">ツケ ${yen(state.debt)}</span>` : '', injuryNow() > 0 ? `<span class="chip lack">けが 体力 -${Math.round(injuryNow() * 100)}%・${fmtDur(injuryLeftSec())}</span>` : ''].join('');
+    if (openGate === 'train') return trainSheet(pw, warn);
     if (openGate === 'deep') {
         const n = state.deepMax + 1;
         const fl = [Math.max(1, n - 1), n].filter((v, i, a) => a.indexOf(v) === i);
@@ -327,10 +330,35 @@ function gateSheet(pw) {
         ${warn ? `<div class="uses">${warn}</div>` : ''}
         <button class="btn primary go" data-act="quest" data-g="${i}" data-f="${nf}" ${floorOpen(i, nf) ? '' : 'disabled'}>${icon('play')}<span>${nf} 階へ出発</span><small class="rec t-${tone(pw, recPower(d))}">目安 ${fmt(recPower(d))}</small></button></div>`;
 }
+// 属性の修行場のカード。属性を選んで、段を選ぶ
+function trainSheet(pw, warn) {
+    const el = trainEl, done = state.train[el] || 0;
+    const top = TRAIN_LVS.filter((L, k) => trainOpen(k + 1)).length;
+    const nl = Math.max(1, Math.min(done + 1, top)), L = TRAIN_LVS[nl - 1];
+    const lock = TRAIN_LVS[top];
+    const tW = WEAPONS.find((w) => w.how === 'train' && w.el === el);
+    const armors = [...new Set(TRAIN_LVS.filter((x, k) => trainOpen(k + 1)).map((x) => trainGate(el, x.d).index))].map((g) => ARMORS[g]);
+    return `<div class="sheet" data-key="sheet-train">
+        <div class="sheet-head">${elMark(el)}<b>${EL_BY_ID[el].name}の修行場</b><span class="gprog">${done}/${TRAIN_LVS.length} 段</span></div>
+        <div class="el-picks">${ELEMENTS.map((e) => `<button class="el-pick ${e.id === el ? 'sel' : ''}" data-act="trainel" data-id="${e.id}" aria-label="${e.name}">${elMark(e.id)}</button>`).join('')}</div>
+        <div class="floors">${TRAIN_LVS.map((x, k) => {
+            const lv = k + 1, ok = trainOpen(lv);
+            return `<button class="floor t-${tone(pw, recPower(x.d))} ${lv <= done ? 'done' : ''}" data-act="train" data-el="${el}" data-lv="${lv}" ${ok ? '' : 'disabled'} aria-label="${x.name}"><b>${lv}</b>${lv <= done ? icon('check') : ''}</button>`;
+        }).join('')}</div>
+        <div class="drops">${armors.map((a) => `<span class="drop">${armorArt(a.id, 'sm')}<b>${esc(a.name)}</b></span>`).join('')}${tW ? `<span class="drop">${weaponArt(tW.id, state.dex[tW.id] ? 'sm' : 'sm shadow')}<b>${state.dex[tW.id] ? esc(tW.name) : '三段から'}</b></span>` : ''}</div>
+        <p class="muted">${EL_BY_ID[el].name}の敵だけが出て、最後に番人が待つ。${lock ? `ゲートを ${lock.open} か所越えると${lock.name}が開く。` : ''}</p>
+        ${warn ? `<div class="uses">${warn}</div>` : ''}
+        <button class="btn primary go" data-act="train" data-el="${el}" data-lv="${nl}">${icon('play')}<span>${L.name}へ出発</span><small class="rec t-${tone(pw, recPower(L.d))}">目安 ${fmt(recPower(L.d))}</small></button></div>`;
+}
+// 地図の下の、特別な場所の札
+function spotRow() {
+    if (!trainOpen(1)) return '';
+    return `<div class="spots"><button class="spot ${openGate === 'train' ? 'sel' : ''}" data-act="gate" data-id="train">${icon('star')}<span>属性の修行場</span></button></div>`;
+}
 function renderMap() {
-    if (openGate === null || (openGate === 'deep' && !deepOpen())) openGate = suggestGate();
+    if (openGate === null || (openGate === 'deep' && !deepOpen()) || (openGate === 'train' && !trainOpen(1))) openGate = suggestGate();
     const pw = power();
-    return `<div class="mapapp"><div class="map-wrap">${cityMap(pw)}</div>${gateSheet(pw)}</div>`;
+    return `<div class="mapapp"><div class="map-wrap">${cityMap(pw)}</div>${spotRow()}${gateSheet(pw)}</div>`;
 }
 
 // ---------- ショップ ----------
@@ -575,10 +603,10 @@ function renderBag() {
 
 // ---------- 図鑑 ----------
 // 手に入る場所ごとに分けて並べる
-function dexSource(w) { return w.how === 'raid' || w.how === 'raidsr' ? 'raid' : 'g' + w.gate; }
+function dexSource(w) { return w.how === 'raid' || w.how === 'raidsr' ? 'raid' : w.how === 'train' ? 'train' : 'g' + w.gate; }
 function renderDex() {
     const got = Object.keys(state.dex).length;
-    const groups = [...GATES.map((g, i) => ['g' + i, g.name]), ['raid', '緊急討伐']];
+    const groups = [...GATES.map((g, i) => ['g' + i, g.name]), ['train', '属性の修行場'], ['raid', '緊急討伐']];
     const tile = (w) => (state.dex[w.id]
         ? `<div class="tile dex">${weaponArt(w.id)}<span>${esc(w.name)}</span>${rarTag(w.rar)}</div>`
         : `<div class="tile dex unknown">${weaponArt(w.id, 'shadow')}<span>？</span></div>`);
@@ -1111,7 +1139,9 @@ function onAct(btn) {
     const act = btn.dataset.act, id = btn.dataset.id;
     let changed = true;
     switch (act) {
-        case 'gate': openGate = id === 'deep' ? 'deep' : Number(id); changed = false; break;
+        case 'gate': openGate = id === 'deep' || id === 'train' ? id : Number(id); changed = false; break;
+        case 'trainel': trainEl = id; changed = false; break;
+        case 'train': startFrom({ kind: 'train', el: btn.dataset.el, lv: Number(btn.dataset.lv) }); break;
         case 'app': openApp(id); return;
         case 'thread': msgThread = id || null; $('view').scrollTop = 0; if (msgThread && state.chat[msgThread]) state.chat[msgThread].unread = 0; if (msgThread) scrollChatEnd(); break;
         case 'home': openApp('home'); return;
@@ -1135,7 +1165,7 @@ function onAct(btn) {
         case 'again': if (battle) startFrom(battle.q, true); break;
         case 'nextfloor': {
             const q = battle.q;
-            startFrom(q.kind === 'gate' ? { kind: 'gate', g: q.g, f: q.f + 1 } : { kind: 'deep', n: q.n + 1 });
+            startFrom(q.kind === 'gate' ? { kind: 'gate', g: q.g, f: q.f + 1 } : q.kind === 'train' ? { kind: 'train', el: q.el, lv: q.lv + 1 } : { kind: 'deep', n: q.n + 1 });
             break;
         }
         case 'endbattle': closeBattle(); full = false; break;

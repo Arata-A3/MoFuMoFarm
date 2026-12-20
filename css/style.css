@@ -658,7 +658,15 @@ h3.sub { font-size: 13px; color: var(--muted); margin: 14px 0 6px; font-weight: 
 .floor.t-hard { border-color: var(--bad); }
 .sheet .floor.done { background: color-mix(in srgb, var(--good) 14%, var(--tile)); }
 .sheet .floor .ic { position: absolute; right: -4px; bottom: -4px; width: 18px; height: 18px; padding: 2px; border-radius: 50%; background: var(--good); color: #fff; }
-.drops { display: flex; gap: 6px; }
+.drops { display: flex; gap: 6px; flex-wrap: wrap; }
+.spots { display: flex; gap: 8px; flex-wrap: wrap; }
+.spot { display: inline-flex; align-items: center; gap: 6px; padding: 8px 14px; border-radius: 99px; border: 1.5px solid var(--line); background: var(--panel); font-weight: 700; }
+.spot .ic { width: 18px; height: 18px; color: #e0a23a; }
+.spot.sel { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, var(--panel)); }
+.el-picks { display: flex; gap: 6px; justify-content: space-between; }
+.el-pick { flex: 1; max-width: 52px; aspect-ratio: 1; display: grid; place-items: center; border-radius: 12px; border: 2px solid var(--line); background: var(--tile); }
+.el-pick .el-mark { width: 26px; height: 26px; }
+.el-pick.sel { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, var(--tile)); }
 .drop { display: flex; align-items: center; gap: 2px; font-size: 13px; background: var(--panel2); border-radius: 99px; padding: 2px 8px 2px 2px; }
 .btn.go { width: 100%; min-height: 54px; font-size: 17px; border-radius: 14px; }
 .btn.go .rec { font-size: 12px; font-weight: 400; color: inherit; opacity: .85; margin-left: 4px; display: inline-flex; align-items: center; gap: 4px; }

@@ -104,6 +104,21 @@ const RAIDS = {
     light: { name: '光輪の守護者', shape: 'knight' },
     dark: { name: '夜を纏う竜', shape: 'dragon' },
 };
+// ---------- 特別な場所: 属性の修行場 ----------
+// 属性ごとに 5 段。open は開くのに要る、越えたゲートの数
+const TRAIN_LVS = [
+    { name: '初段', d: 10, open: 2 },
+    { name: '二段', d: 20, open: 4 },
+    { name: '三段', d: 30, open: 6 },
+    { name: '四段', d: 40, open: 8 },
+    { name: '五段', d: 50, open: 10 },
+];
+const TRAIN_MASTERS = {
+    fire: ['炎の番人', 'dragon'], water: ['水の番人', 'serpent'], earth: ['土の番人', 'golem'],
+    wind: ['風の番人', 'bird'], light: ['光の番人', 'knight'], dark: ['闇の番人', 'ghost'],
+};
+const TRAIN_DROP = { armor: 0.12, charm: 0.06, weapon: 0.04, weaponLv: 3 };
+
 // 敵の個性。形ごとに 1 つ
 const TRAITS = {
     regen: { name: '再生', desc: '毎ターン体力が少し戻る', v: 0.04 },
@@ -215,7 +230,7 @@ const STAR_MAX_LV = [20, 40, 60, 80, 100];
 const W_LV_GROWTH = 0.05;
 
 // [id, 名前, 種類, 属性, 珍しさ, 強さの段, 手に入れ方]
-// 手に入れ方: 'drop:g' ゲート g の道中、'boss:g' と 'sr:g' ゲート g の 5 階、'raid' レイド、'raidsr' 深淵を越えたあとのレイド
+// 手に入れ方: 'drop:g' ゲート g の道中、'boss:g' と 'sr:g' ゲート g の 5 階、'raid' レイド、'raidsr' 深淵を越えたあとのレイド、'train' 修行場
 const WEAPON_ROWS = [
     ['pipe', '鉄パイプ', 'blunt', 'earth', 'N', 0, 'drop:0'],
     ['sign', '道路標識', 'axe', 'earth', 'R', 0.6, 'boss:0'],
@@ -256,6 +271,12 @@ const WEAPON_ROWS = [
     ['r_wind', '嵐の弓', 'bow', 'wind', 'SSR', 7, 'raid'],
     ['r_light', '光輪の剣', 'sword', 'light', 'SSR', 7, 'raid'],
     ['r_dark', '夜竜の刀', 'katana', 'dark', 'SSR', 7, 'raid'],
+    ['t_fire', '焔の薙刀', 'spear', 'fire', 'SR', 8, 'train'],
+    ['t_water', '水鏡の刀', 'katana', 'water', 'SR', 8, 'train'],
+    ['t_earth', '岩砕きの槌', 'blunt', 'earth', 'SR', 8, 'train'],
+    ['t_wind', '旋風の短剣', 'dagger', 'wind', 'SR', 8, 'train'],
+    ['t_light', '陽光の杖', 'staff', 'light', 'SR', 8, 'train'],
+    ['t_dark', '宵闇の銃', 'gun', 'dark', 'SR', 8, 'train'],
     ['f_fire', '炎帝の剣', 'sword', 'fire', 'SSR', 12, 'raidsr'],
     ['f_water', '水神の杖', 'staff', 'water', 'SSR', 12, 'raidsr'],
     ['f_earth', '地母神の斧', 'axe', 'earth', 'SSR', 12, 'raidsr'],
