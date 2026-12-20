@@ -1,7 +1,7 @@
 // ゲームの中身: 状態・戦い・落とし物・レイド・武器の強化・保存
 'use strict';
 
-const APP_VERSION = '3.32';
+const APP_VERSION = '3.33';
 const SAVE_VERSION = 2;
 const AUTO_MS = 600;           // オートで 1 回動くまでの間
 const AUTO_CATCHUP = 6000;     // 裏に回っていた分をまとめて動かす上限の回数
@@ -35,7 +35,7 @@ function makeDefault() {
         abil: { slash: 1 }, equip: ['slash'],
         armors: {}, armor: null, charms: {}, charm: null,
         board: {}, mpBonus: 0,
-        cleared: GATES.map(() => 0), deepMax: 0, train: {},
+        cleared: GATES.map(() => 0), deepMax: 0, train: {}, towerMax: 0,
         sel: { kind: 'gate', g: 0, f: 1 },
         raids: [], raidSeq: 0,
         offers: [], offerSeq: 0,
@@ -417,6 +417,7 @@ function maxD() {
     return d;
 }
 const findRaid = (rid) => state.raids.find((r) => r.rid === rid) || null;
+const towerOpen = () => gatesCleared() >= TOWER_OPEN;
 const trainOpen = (lv) => !!TRAIN_LVS[lv - 1] && gatesCleared() >= TRAIN_LVS[lv - 1].open;
 // 修行場の落とし物に使うゲート。その属性で、段の強さに近いところ
 function trainGate(el, d) {
@@ -432,6 +433,9 @@ function questInfo(q) {
     if (q.kind === 'deep') {
         const gate = GATES[(q.n - 1) % GATES.length];
         return { name: `深層 ${q.n} 階`, gate, d: deepD(q.n), boss: q.n % 5 === 0, el: gate.el, deep: true };
+    }
+    if (q.kind === 'tower') {
+        return { name: `試練の塔 ${q.n} 階`, gate: GATES[towerGate(q.n)], d: towerD(q.n), boss: q.n % TOWER_EVERY === 0, el: GATES[towerGate(q.n)].el, tower: true, waves: 1 };
     }
     if (q.kind === 'train') {
         const L = TRAIN_LVS[q.lv - 1];
@@ -452,6 +456,7 @@ function questOpen(q) {
     if (q.kind === 'deep') return deepOpen() && q.n >= 1 && q.n <= state.deepMax + 1;
     if (q.kind === 'exam') return q.r > 0 && q.r === nextExam();
     if (q.kind === 'train') return !!EL_BY_ID[q.el] && trainOpen(q.lv);
+    if (q.kind === 'tower') return towerOpen() && q.n >= 1 && q.n <= state.towerMax + 1;
     const r = findRaid(q.rid);
     return !!r && raidHp(r) > 0;
 }
@@ -467,7 +472,7 @@ function makeEnemy(info, wave) {
         const hp = Math.round(enemyHp(info.d) * (bag ? EXAM_BAG_HP : EXAM_DUEL_HP));
         return { name: x.name, shape: x.shape, el: null, hp, maxHp: hp, atk: bag ? 0 : Math.round(enemyAtk(info.d) * BOSS_ATK), ct: 0, ctMax: 3, boss: true, exam: true, bag, trait: null, up: {} };
     }
-    const boss = info.boss && wave === WAVES - 1;
+    const boss = info.boss && wave === (info.waves || WAVES) - 1;
     const [name, shape] = boss ? info.bossE || info.gate.boss : pick(info.pool || info.gate.enemies);
     const hp = Math.round(enemyHp(info.d) * (boss ? BOSS_HP : 1) * rnd(0.92, 1.08));
     const trait = SHAPE_TRAIT[shape] || null;
@@ -492,7 +497,7 @@ function startQuest(q, keepSession = false) {
     state.sel = { ...q };
     if (!keepSession || !session || !sameQuest(session.q, q)) session = { q: { ...q }, clears: 0, got: {}, weapons: {}, yen: 0, exp: 0, rares: 0 };
     battle = {
-        q: { ...q }, info, st, wave: 0, waves: info.raid || info.exam ? 1 : WAVES,
+        q: { ...q }, info, st, wave: 0, waves: info.raid || info.exam ? 1 : info.waves || WAVES,
         enemy: makeEnemy(info, 0),
         php: hp, pmax: hp, charge: 0, cd: {}, potions: st.potions, medUsed: 0,
         buffs: {}, ebuffs: {}, pdown: {}, seenT: {}, turn: 1, log: [], over: null,
@@ -732,6 +737,8 @@ function win() {
             if (tW && q.lv >= TRAIN_DROP.weaponLv && chance(TRAIN_DROP.weapon * luck)) b.weapons.push(tW.id);
             if (chance(TRAIN_DROP.armor * luck)) b.gear.push({ kind: 'armor', id: 'a' + g });
             if (chance(TRAIN_DROP.charm * luck)) b.gear.push({ kind: 'charm', id: pick(CHARMS).id });
+        } else if (info.tower) {
+            if (chance((info.boss ? GEAR_DROP.charmBoss : GEAR_DROP.charm) * luck)) b.gear.push({ kind: 'charm', id: pick(CHARMS).id });
         } else {
             const bossW = WEAPONS.find((w) => w.how === 'boss' && w.gate === g);
             if (info.boss && bossW && chance(DROP.bossWeapon * luck)) b.weapons.push(bossW.id);
@@ -744,6 +751,7 @@ function win() {
         if (chance(DROP.awk * (1 + friendPerk('awk')))) addGot('awk', 1);
         if (info.deep && chance(DROP.deep)) addGot('deep', 1);
         if (info.boss) { mulYen = 2; mulExp = 2; }
+        if (info.tower) { mulYen *= TOWER_YEN; mulExp *= TOWER_YEN; }
     }
     b.yen = Math.round(stageYen(info.d) * mulYen * (1 + friendPerk('yen') + charmV('gold')));
     b.exp = Math.round(stageExp(info.d) * mulExp * (1 + friendPerk('exp') + charmV('study')));
@@ -762,6 +770,20 @@ function win() {
     }
     if (q.kind === 'deep' && q.n > state.deepMax) state.deepMax = q.n;
     if (q.kind === 'train' && q.lv > (state.train[q.el] || 0)) state.train[q.el] = q.lv;
+    if (q.kind === 'tower' && q.n > state.towerMax) {
+        state.towerMax = q.n;
+        // 節目の階を初めて越えたごほうび
+        if (q.n % TOWER_EVERY === 0) {
+            const r = towerReward(q.n);
+            b.reward = r;
+            state.yen += r.yen;
+            addItem('whet', r.whet); addItem('awk', r.awk);
+            const c = { kind: 'charm', id: pick(CHARMS).id };
+            Object.assign(c, gainGear(c.kind, c.id, info.d));
+            b.gear.push(c);
+            logB(`${q.n} 階を越えたごほうび  ${fmtN(r.yen)} 円`, 'win');
+        }
+    }
     // 続けて回した分のまとめ
     if (session) {
         session.clears++;
@@ -1278,11 +1300,13 @@ function mergeState(p) {
     if (!s.equip.length) s.equip = ['slash'];
     if (Array.isArray(p.cleared)) s.cleared = GATES.map((g, i) => Math.min(FLOORS, Math.floor(num(p.cleared[i]))));
     s.deepMax = Math.floor(num(p.deepMax));
+    s.towerMax = Math.floor(num(p.towerMax));
     s.train = {};
     Object.entries(obj(p.train)).forEach(([el, lv]) => { if (EL_BY_ID[el] && num(lv) >= 1) s.train[el] = Math.min(TRAIN_LVS.length, Math.floor(lv)); });
     const sel = obj(p.sel);
     if (sel.kind === 'gate' && Number.isInteger(sel.g) && Number.isInteger(sel.f)) s.sel = { kind: 'gate', g: sel.g, f: sel.f };
     if (sel.kind === 'deep' && Number.isInteger(sel.n)) s.sel = { kind: 'deep', n: sel.n };
+    if (sel.kind === 'tower' && Number.isInteger(sel.n)) s.sel = { kind: 'tower', n: sel.n };
     if (sel.kind === 'train' && EL_BY_ID[sel.el] && Number.isInteger(sel.lv)) s.sel = { kind: 'train', el: sel.el, lv: sel.lv };
     if (Array.isArray(p.raids)) s.raids = p.raids.filter((r) => r && EL_BY_ID[r.el] && Number.isInteger(r.rid) && num(r.maxHp) > 0).slice(0, RAID_MAX)
         .map((r) => {

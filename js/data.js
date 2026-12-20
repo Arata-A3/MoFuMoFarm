@@ -119,6 +119,15 @@ const TRAIN_MASTERS = {
 };
 const TRAIN_DROP = { armor: 0.12, charm: 0.06, weapon: 0.04, weaponLv: 3 };
 
+// ---------- 特別な場所: 試練の塔 ----------
+// 1 階に敵 1 体。階ごとにゲートが入れかわり、10 階ごとに主が出る。初めて越えた節目の階でごほうび
+const TOWER_OPEN = 3; // 開くのに要る、越えたゲートの数
+const TOWER_EVERY = 10;
+const towerD = (n) => 4 + n;
+const towerGate = (n) => (n - 1) % GATES.length;
+const TOWER_YEN = 0.4; // 1 体だけなので、稼ぎはクエストより少ない
+const towerReward = (n) => ({ yen: stageYen(towerD(n)) * 5, whet: 1 + Math.floor(n / 30), awk: 1 + Math.floor(n / 30) });
+
 // 敵の個性。形ごとに 1 つ
 const TRAITS = {
     regen: { name: '再生', desc: '毎ターン体力が少し戻る', v: 0.04 },

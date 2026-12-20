@@ -766,6 +766,34 @@ test('特別な場所: 属性の修行場は、ゲートを越えると開き、
     `);
 });
 
+test('特別な場所: 試練の塔は 1 階ずつ上り、節目の階でごほうびが出る', async () => {
+    await open();
+    await run(`
+        ${STRONG}
+        ok(!startQuest({ kind: 'tower', n: 1 }), 'まだ入れない');
+        state.cleared[0] = state.cleared[1] = state.cleared[2] = FLOORS; openApp('map');
+        document.querySelector('[data-act=gate][data-id=tower]').click();
+        ok(document.querySelector('.sheet').textContent.includes('試練の塔'), '塔のカード');
+        ok(!startQuest({ kind: 'tower', n: 2 }), '先の階には飛べない');
+        document.querySelector('.go[data-act=tower]').click();
+        eq(battle.waves, 1, '敵は 1 体');
+        ${winOnce}
+        eq(state.towerMax, 1, '最高の階を覚える'); full = true; renderAll();
+        document.querySelector('[data-act=nextfloor]').click(); eq(battle.q.n, 2, '次の階へ');
+        closeBattle(); state.towerMax = TOWER_EVERY - 1;
+        const wh0 = have('whet');
+        startQuest({ kind: 'tower', n: TOWER_EVERY }); battle.php = battle.pmax = 1e12; battle.st.atk = 1e9;
+        ok(battle.enemy.boss, '節目の階は主');
+        { ${winOnce} }
+        ok(battle.reward && have('whet') > wh0 && battle.gear.some(g => g.kind === 'charm'), '節目のごほうび');
+        closeBattle(); state.towerMax = TOWER_EVERY;
+        startQuest({ kind: 'tower', n: TOWER_EVERY }); battle.php = battle.pmax = 1e12; battle.st.atk = 1e9;
+        { ${winOnce} }
+        ok(!battle.reward, 'ごほうびは初めての 1 回だけ'); closeBattle();
+        eq(mergeState(JSON.parse(JSON.stringify(state))).towerMax, TOWER_EVERY, '保存される');
+    `);
+});
+
 test('装備: 防具とお守りを拾い、付けて、効く', async () => {
     await open();
     await run(`
@@ -960,7 +988,7 @@ if (process.env.SHOTS) {
                     if (tag !== 'phone' && !['home', 'map', 'status'].includes(t)) continue;
                     if (t === 'board') await run(`boardSel = '1,3';`);
                     await run(`openApp('${t}'); if ('${t}' === 'map') { openGate = 3; renderAll(); }`); await sleep(150); await shot(`${tag}-${theme}-${t}`);
-                    if (t === 'map' && tag === 'phone') { await run(`openGate = 'train'; trainEl = 'water'; renderAll();`); await sleep(150); await shot(`${tag}-${theme}-train`); }
+                    if (t === 'map' && tag === 'phone') { await run(`openGate = 'train'; trainEl = 'water'; renderAll();`); await sleep(150); await shot(`${tag}-${theme}-train`); await run(`openGate = 'tower'; renderAll();`); await sleep(150); await shot(`${tag}-${theme}-tower`); }
                 }
                 if (tag === 'phone') { await run(`gainGear('armor', 'a3', 1); gainGear('armor', 'a0', 1); gainGear('charm', 'luck', 1); gainGear('charm', 'ward', 1); bagTab = 'grid'; openApp('bag'); openGear('armor');`); await sleep(150); await shot(`${tag}-${theme}-gear-armor`); await run(`openGear('charm');`); await sleep(150); await shot(`${tag}-${theme}-gear-charm`); await run(`$('gearDialog').close();`); }
                 if (tag === 'phone' || tag === 'small') for (const b of ['grid', 'weapons', 'items']) { await run(`bagTab = '${b}'; openApp('bag');`); await sleep(150); await shot(`${tag}-${theme}-bag-${b}`); }
