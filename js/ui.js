@@ -109,7 +109,7 @@ const stars = (n) => `<span class="stars">${Array.from({ length: STAR_MAX }, (_,
 function itemChip(id, n, mine) {
     const it = ITEM_BY_ID[id];
     const lack = mine !== undefined && mine < n;
-    return `<span class="chip r${it.rarity} ${lack ? 'lack' : ''}">${itemArt(id, 'sm')}<span>${esc(it.name)}</span><b>${fmt(n)} 個</b>${mine !== undefined ? `<small>手持ち ${fmt(mine)} 個</small>` : ''}</span>`;
+    return `<span class="chip r${it.rarity} ${lack ? 'lack' : ''}">${itemArt(id, 'sm')}<span>${esc(it.name)}</span><b>×${fmt(n)}</b>${mine !== undefined ? `<small>${fmt(mine)}</small>` : ''}</span>`;
 }
 const costChips = (need, yenNeed) => `<div class="uses">${Object.entries(need).map(([id, n]) => itemChip(id, n, have(id))).join('')}${yenNeed ? `<span class="chip ${state.yen < yenNeed ? 'lack' : ''}">${yen(yenNeed)}</span>` : ''}</div>`;
 const skillText = (s) => `${SKILL_KINDS[s.kind].name} ${SKILL_KINDS[s.kind].label} +${s.val}%`;
@@ -350,7 +350,7 @@ function gateSheet(pw) {
             const f = k + 1, ok = floorOpen(i, f);
             return `<button class="floor t-${tone(pw, gateRec(i, f))} ${f <= done ? 'done' : ''} ${f === FLOORS ? 'bossf' : ''}" data-act="quest" data-g="${i}" data-f="${f}" ${ok ? '' : 'disabled'} aria-label="${f} 階"><b>${f === FLOORS ? '主' : f}</b>${f <= done ? icon('check') : ''}</button>`;
         }).join('')}</div>
-        <div class="drops">${[0, 1, 2, 3].map((k) => `<button class="drop" data-act="item" data-id="${matId(i, k)}" aria-label="${esc(ITEM_BY_ID[matId(i, k)].name)}">${itemArt(matId(i, k), 'sm')}<b>${fmt(have(matId(i, k)))} 個</b></button>`).join('')}</div>
+        <div class="drops">${[0, 1, 2, 3].map((k) => `<button class="drop" data-act="item" data-id="${matId(i, k)}" aria-label="${esc(ITEM_BY_ID[matId(i, k)].name)}">${itemArt(matId(i, k), 'sm')}<b>×${fmt(have(matId(i, k)))}</b></button>`).join('')}</div>
         ${warn ? `<div class="uses">${warn}</div>` : ''}
         <button class="btn primary go ${firstSteps() ? 'hint' : ''}" data-act="quest" data-g="${i}" data-f="${nf}" ${floorOpen(i, nf) ? '' : 'disabled'}>${icon('play')}<span>${nf} 階へ出発</span><small class="rec t-${tone(pw, gateRec(i, nf))}">目安 ${fmt(gateRec(i, nf))}</small></button></div>`;
 }

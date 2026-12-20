@@ -333,7 +333,7 @@ h3.sub { font-size: 13px; color: var(--muted); margin: 14px 0 6px; font-weight: 
 .chip.r3 { border-color: var(--r3); }
 .chip.r4 { border-color: var(--r4); }
 .chip small { color: var(--muted); font-size: 11px; }
-.chip small { margin-left: 4px; }
+.chip small::before { content: '/'; margin: 0 2px; }
 .chip.lack { background: color-mix(in srgb, var(--bad) 16%, var(--panel)); }
 .chip.lack small { color: var(--bad); font-weight: 700; }
 .uses { display: flex; flex-wrap: wrap; gap: 5px; }
