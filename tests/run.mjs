@@ -1043,6 +1043,25 @@ if (process.env.SHOTS) {
     const { writeFile, mkdir } = await import('node:fs/promises');
     await mkdir(process.env.SHOTS, { recursive: true });
     const shot = async (name) => { const r = await send('Page.captureScreenshot', { format: 'png' }); await writeFile(join(process.env.SHOTS, name + '.png'), Buffer.from(r.result.data, 'base64')); };
+    // 新しく始めた人の流れを順に撮る
+    test('撮影 始めの流れ', async () => {
+        await open({ keepStory: true, keepHero: true });
+        let k = 0;
+        const step = async (name) => { await sleep(250); await shot(`start-${String(++k).padStart(2, '0')}-${name}`); };
+        await step('story');
+        for (let i = 0; i < 12; i++) { const more = await run(`const b = document.querySelector('#storyDialog[open] [data-act=storynext]'); if (b) b.click(); return !!document.querySelector('#storyDialog[open]');`); if (!more) break; if (i === 2) await step('story3'); }
+        await sleep(400); await step('hero');
+        await run(`$('heroName').value = 'テスト'; document.querySelector('[data-act=herook]').click();`);
+        await step('reg');
+        for (let i = 0; i < 12; i++) { const more = await run(`const b = document.querySelector('#storyDialog[open] [data-act=storynext]'); if (b) b.click(); return !!document.querySelector('#storyDialog[open]');`); if (!more) break; }
+        await sleep(1500); await step('home');
+        await run(`openApp('map');`);
+        await step('map-hint'); await run(`document.querySelector('.go')?.click(); await sleep(300); if ($('storyDialog').open) $('storyDialog').close(); act('attack'); act('attack'); drainEvents(); renderAll();`); await step('battle');
+        await run(`for (let i = 0; i < 200 && battle && !battle.over; i++) { act('attack'); drainEvents(); } renderAll();`); await step('result');
+        await run(`closeBattle?.(); openApp('home');`); await sleep(3000); await step('home2');
+        await run(`openApp('msg');`); await step('msg');
+        await run(`openApp('news');`); await step('news');
+    });
     test('撮影', async () => {
         for (const [w, h, tag] of [[390, 844, 'phone'], [320, 640, 'small'], [1366, 768, 'pc'], [844, 390, 'land']]) {
             for (const theme of ['light', 'dark']) {
