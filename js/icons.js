@@ -183,6 +183,20 @@ const WEAPON_ART = {
     dagger: (c) => `<path d="M38 8l2 2-14 18-4-4z" fill="${METAL}" ${ow}/><path d="M18 22l8 8" stroke="${c}" stroke-width="4" stroke-linecap="round"/><path d="M20 30l-9 9" stroke="${shade(c, -0.35)}" stroke-width="4" stroke-linecap="round"/>`,
     scythe: (c) => `<path d="M14 44L32 8" stroke="${shade(c, -0.4)}" stroke-width="3.5" stroke-linecap="round"/><path d="M31 9C22 4 10 6 4 14c8-3 18-3 26 1z" fill="${METAL}" ${ow}/><circle cx="31" cy="10" r="3" fill="${c}" ${ow}/>`,
 };
+// ---------- 防具とお守りの絵（48×48） ----------
+// 防具は上着、お守りは紐の付いた袋
+function armorArt(id, cls = '') {
+    const a = ARMOR_BY_ID[id];
+    if (!a) return '';
+    const c = EL_BY_ID[a.el].color;
+    return `<svg class="art w ${cls}" viewBox="0 0 48 48" aria-hidden="true"><path d="M17 6l-9 5-4 13 6 2 2-6v22h24V20l2 6 6-2-4-13-9-5c-1 4-4 6-7 6s-6-2-7-6z" fill="${c}" ${ow}/><path d="M24 12v30" stroke="${shade(c, -0.35)}" stroke-width="1.6"/><path d="M17 6c1 4 4 6 7 6s6-2 7-6" fill="none" stroke="${shade(c, 0.4)}" stroke-width="1.6"/><rect x="13" y="30" width="7" height="5" rx="1" fill="${shade(c, -0.2)}"/><rect x="28" y="30" width="7" height="5" rx="1" fill="${shade(c, -0.2)}"/></svg>`;
+}
+function charmArt(id, cls = '') {
+    const ch = CHARM_BY_ID[id];
+    if (!ch) return '';
+    const c = ch.color;
+    return `<svg class="art w ${cls}" viewBox="0 0 48 48" aria-hidden="true"><path d="M20 10c-2-4 0-6 4-6s6 2 4 6" fill="none" stroke="${METAL}" stroke-width="2.2"/><path d="M14 16c0-4 4-6 10-6s10 2 10 6v24c0 3-2 4-4 4H18c-2 0-4-1-4-4z" fill="${c}" ${ow}/><path d="M14 18h20" stroke="${shade(c, -0.35)}" stroke-width="2"/><rect x="19" y="23" width="10" height="14" rx="2" fill="#fff" opacity=".85"/><path d="M22 27h4M22 30h4M22 33h4" stroke="${shade(c, -0.4)}" stroke-width="1.4"/></svg>`;
+}
 function weaponArt(id, cls = '') {
     const w = WEAPON_BY_ID[id];
     if (!w) return '';

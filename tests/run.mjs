@@ -737,6 +737,35 @@ test('落とし物: 主はまれな武器を、深淵のあとのレイドは最
     `);
 });
 
+test('装備: 防具とお守りを拾い、付けて、効く', async () => {
+    await open();
+    await run(`
+        ${STRONG}
+        const keep = { ...GEAR_DROP }; GEAR_DROP.armor = 1; GEAR_DROP.charm = 0;
+        startQuest({ kind: 'gate', g: 0, f: 1 });
+        ${winOnce}
+        ok(battle.gear.some(g => g.kind === 'armor' && g.id === 'a0'), '防具を落とす');
+        eq(state.armor, 'a0', '初めての防具は自動で付く'); closeBattle();
+        Object.assign(GEAR_DROP, keep);
+        const def0 = calcStats().def;
+        give('ms1', 50); state.yen = 1e9; ok(feedArmor('a0', 'ms1', 10) > 0, '魔石で強化'); ok(calcStats().def > def0, '守りが上がる');
+        const r = gainGear('armor', 'a0', 1); ok(r.conv && r.n > 0, '同じ防具は魔石に変わる');
+        const hit = (armor) => { equipGear('armor', armor); startQuest({ kind: 'gate', g: 0, f: 1 }); const e = battle.enemy; e.trait = null; e.hp = e.maxHp = 1e9; e.atk = 1000; e.ct = 0; battle.php = battle.pmax = 1e7; act('attack'); const d = 1e7 - battle.php; closeBattle(); return d; };
+        ok(hit(null) > hit('a0'), '防具で受けるダメージが減る');
+        gainGear('charm', 'ward', 1); eq(state.charm, 'ward', '初めてのお守りは自動で付く');
+        for (let i = 0; i < 4; i++) gainGear('charm', 'ward', 1); eq(charmLv('ward'), CHARM_MAX, '重ねて上がる');
+        const c = gainGear('charm', 'ward', 1); ok(c.conv, '最大のあとは砥石に');
+        startQuest({ kind: 'gate', g: 0, f: 1 }); const e = battle.enemy; e.trait = 'poison'; e.hp = e.maxHp = 1e9; e.atk = 1;
+        const keepR = Math.random; Math.random = () => 0; act('attack'); Math.random = keepR;
+        ok(!battle.pdown.poison && battle.log.some(l => l.text.includes('お守り')), '毒よけで毒を防ぐ'); closeBattle();
+        bagTab = 'grid'; openApp('bag'); document.querySelector('[data-act=gear][data-id=charm]').click();
+        ok($('gearDialog').open && $('gearDialog').textContent.includes('毒よけ'), 'お守りの画面');
+        document.querySelector('#gearDialog [data-act=gearoff]').click(); eq(state.charm, null, '外せる'); $('gearDialog').close();
+        document.querySelector('[data-act=gear][data-id=armor]').click();
+        ok(document.querySelector('#gearDialog [data-act=afeed]'), '防具の強化ボタン'); $('gearDialog').close();
+    `);
+});
+
 test('世界: 回復薬の支給と薬局、救護班の治療費、買取の相場', async () => {
     await open();
     await run(`
@@ -903,6 +932,7 @@ if (process.env.SHOTS) {
                     if (t === 'board') await run(`boardSel = '1,3';`);
                     await run(`openApp('${t}'); if ('${t}' === 'map') { openGate = 3; renderAll(); }`); await sleep(150); await shot(`${tag}-${theme}-${t}`);
                 }
+                if (tag === 'phone') { await run(`gainGear('armor', 'a3', 1); gainGear('armor', 'a0', 1); gainGear('charm', 'luck', 1); gainGear('charm', 'ward', 1); bagTab = 'grid'; openApp('bag'); openGear('armor');`); await sleep(150); await shot(`${tag}-${theme}-gear-armor`); await run(`openGear('charm');`); await sleep(150); await shot(`${tag}-${theme}-gear-charm`); await run(`$('gearDialog').close();`); }
                 if (tag === 'phone' || tag === 'small') for (const b of ['grid', 'weapons', 'items']) { await run(`bagTab = '${b}'; openApp('bag');`); await sleep(150); await shot(`${tag}-${theme}-bag-${b}`); }
                 await run(`bagTab = 'grid'; startFrom({ kind: 'gate', g: 3, f: 5 }); for (let i = 0; i < 3; i++) act('attack'); battle.charge = 100; renderAll();`); await sleep(120); await shot(`${tag}-${theme}-battle`);
                 if (tag !== 'phone') continue;

@@ -118,6 +118,35 @@ const TRAITS = {
     burn: { name: '炎', desc: '大技でやけどにする', v: 0.06, turns: 3 },
 };
 const SHAPE_TRAIT = { blob: 'regen', beast: 'swift', golem: 'harden', ghost: 'phase', bug: 'poison', knight: 'rally', serpent: 'bind', bird: 'double', eye: 'glare', dragon: 'burn' };
+// ---------- 防具とお守り ----------
+// 防具: ゲートごとに 1 つ。受けるダメージを減らし、同じ属性の敵からはさらに減らす
+const ARMOR_NAMES = ['作業着', '学ランの上着', 'ウェットスーツ', '防風ジャケット', '耐火服', '白衣', '漁師の合羽', '坑夫の防護服', '耐熱スーツ', '天空の外套', '深淵の鎧'];
+const ARMORS = GATES.map((g, i) => ({ id: 'a' + i, name: ARMOR_NAMES[i], el: g.el, gate: i, tier: i }));
+const ARMOR_BY_ID = Object.fromEntries(ARMORS.map((a) => [a.id, a]));
+const ARMOR_LV_MAX = 30;
+const ARMOR_RESIST = 0.2;   // 同じ属性の敵から受けるダメージがさらに減る割合
+const armorDefAt = (a, lv) => (0.03 + 0.009 * a.tier) * (1 + 0.02 * (lv - 1));
+const armorExpNeed = (a, L) => Math.round(5 * Math.pow(L, 1.5) * (1 + a.tier * 0.4));
+// お守り: 数値以外の効き目。同じものを重ねるとレベルが上がる
+const CHARMS = [
+    { id: 'ward', name: '毒よけ', color: '#7cc46a', per: 0.2, desc: (v) => `毒とやけどを ${Math.round(v * 100)}% 防ぐ` },
+    { id: 'clear', name: '清め', color: '#b48ce0', per: 0.2, desc: (v) => `呪いと締め付けを ${Math.round(v * 100)}% 防ぐ` },
+    { id: 'medic', name: '薬の心得', color: '#5fc4b0', per: 0.1, desc: (v) => `回復薬の回復量 +${Math.round(v * 100)}%` },
+    { id: 'luck', name: '幸運', color: '#f0c040', per: 0.1, desc: (v) => `まれな落とし物 +${Math.round(v * 100)}%` },
+    { id: 'gold', name: '金運', color: '#e0a040', per: 0.06, desc: (v) => `もらえる円 +${Math.round(v * 100)}%` },
+    { id: 'study', name: '学び', color: '#5fa0e0', per: 0.06, desc: (v) => `もらえる経験 +${Math.round(v * 100)}%` },
+    { id: 'spirit', name: '闘志', color: '#f07050', per: 0.06, desc: (v) => `奥義ゲージの溜まり +${Math.round(v * 100)}%` },
+    { id: 'life', name: '生命', color: '#e070a0', per: 0.01, desc: (v) => `毎ターン体力を ${Math.round(v * 100)}% 回復` },
+];
+const CHARM_BY_ID = Object.fromEntries(CHARMS.map((c) => [c.id, c]));
+const CHARM_MAX = 5;
+const GEAR_DROP = {
+    armor: 0.03,      // ゲートのクエストごと: そのゲートの防具
+    armorBoss: 0.12,  // 5 階を越えたとき
+    charm: 0.025,     // クエストごと: お守り
+    charmBoss: 0.06,  // 5 階を越えたとき
+    charmRaid: 0.1,   // レイドを倒したとき
+};
 const RAGE_AT = 0.5;   // 主とレイドが怒る体力の割合
 const RAGE_ATK = 0.4;  // 怒ったときの攻撃の上乗せ
 const RAID_CHANCE = 0.05;    // クエストを終えたときに現れる確率

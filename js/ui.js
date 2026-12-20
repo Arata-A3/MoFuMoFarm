@@ -221,6 +221,12 @@ function battleFull() {
     </div>`;
 }
 
+// 拾った防具・お守り。重なって変わったものも書く
+function gearChip(g) {
+    const art = g.kind === 'armor' ? armorArt(g.id, 'sm') : charmArt(g.id, 'sm');
+    return `<span class="chip rare-hit">${art}<span>${esc(gearName(g))}</span>${g.conv ? `<small>${esc(ITEM_BY_ID[g.conv].name)} ${g.n} に</small>` : ''}</span>`;
+}
+const gearName = (g) => (g.kind === 'armor' ? ARMOR_BY_ID[g.id].name : `${CHARM_BY_ID[g.id].name}のお守り`);
 function resultPanel() {
     const b = battle;
     const q = b.q;
@@ -238,6 +244,7 @@ function resultPanel() {
             <p>${q.kind === 'raid' ? '<span>依頼料</span>' : ''}${yen(b.yen)}<span>経験 ${fmt(b.exp)}</span></p>
             ${b.premium || b.repay ? `<p class="muted">${[b.premium ? `保険料 ${fmt(b.premium)} 円` : '', b.repay ? `ツケの返済 ${fmt(b.repay)} 円` : ''].filter(Boolean).join('・')}</p>` : ''}
             ${b.weapons.length ? `<div class="uses">${b.weapons.map((id) => `<span class="chip rare-hit">${weaponArt(id, 'sm')}<span>${esc(WEAPON_BY_ID[id].name)}</span>${rarTag(WEAPON_BY_ID[id].rar)}</span>`).join('')}</div>` : ''}
+            ${(b.gear || []).length ? `<div class="uses">${b.gear.map(gearChip).join('')}</div>` : ''}
             <div class="uses">${got.map(([id, n]) => itemChip(id, n)).join('') || '<span class="muted">素材はなし</span>'}</div>
             ${b.ups.length ? `<p class="good">素質 +${b.ups.length}</p>` : ''}
             ${b.offer ? `<p class="good">${esc(CLIENTS[b.offer.who])}の指名を果たした  依頼料 ${fmt(b.offer.yen)} 円</p>` : ''}
@@ -408,6 +415,7 @@ function renderGrid() {
             <div class="lo-stats"><div class="stat-main">${elMark(st.el)}<div><small>戦力</small><b>${fmt(power(st))}</b></div></div>
             <div class="lo-big"><span><small>攻撃</small><b>${fmt(st.atk)}</b></span><span><small>体力</small><b>${fmt(st.hp)}</b></span></div>
             <div class="lo-small">${small.map(([n, v]) => `<span><small>${n}</small><b>${v}</b></span>`).join('')}</div></div></div></div>`;
+    html += `<h3 class="sub">防具とお守り</h3><div class="wgrid gear-row">${gearTile('armor')}${gearTile('charm')}</div>`;
     html += `<h3 class="sub">サブ ${g.subs.length}/${slots - 1}</h3><div class="wgrid">`;
     g.subs.forEach((u) => { const s = winst(u); if (s) html += weaponTile(s, 'slotsub', WEAPON_BY_ID[s.id].el === st.el ? '' : '<span class="slot-tag off">属性違い</span>'); });
     for (let i = g.subs.length + 1; i < slots; i++) html += `<button class="wtile empty" data-act="slotsub" data-id="">${icon('up')}<span>空き</span></button>`;
@@ -415,6 +423,70 @@ function renderGrid() {
     else if (slots < SLOT_MAX) html += `<div class="wtile empty buy locked">${icon('lock')}<span>ランク ${HUNTER_RANKS[permitRank(slots + 1)]} で申請</span></div>`;
     html += `</div>`;
     return html;
+}
+
+// 編成の画面の、防具とお守りの枠
+function gearTile(kind) {
+    if (kind === 'armor') {
+        const id = state.armor;
+        if (!id) return `<button class="wtile empty" data-act="gear" data-id="armor">${icon('up')}<span>防具</span></button>`;
+        const a = ARMOR_BY_ID[id];
+        return `<button class="wtile gear" data-act="gear" data-id="armor">${armorArt(id)}${elMark(a.el, 'corner')}<span class="wname">${esc(a.name)}</span><span class="wlv">守り ${pct(armorDef())}</span></button>`;
+    }
+    const id = state.charm;
+    if (!id) return `<button class="wtile empty" data-act="gear" data-id="charm">${icon('up')}<span>お守り</span></button>`;
+    return `<button class="wtile gear" data-act="gear" data-id="charm">${charmArt(id)}<span class="wname">${esc(CHARM_BY_ID[id].name)}</span><span class="wlv">Lv ${charmLv(id)}</span></button>`;
+}
+
+// ---------- 防具とお守りの画面 ----------
+let gearKind = 'armor';
+function openGear(kind) { gearKind = kind; renderGearDialog(); openDialog($('gearDialog')); }
+function renderGearDialog() {
+    const armor = gearKind === 'armor';
+    const cur = armor ? state.armor : state.charm;
+    let top = '';
+    if (armor && cur) {
+        const a = ARMOR_BY_ID[cur], inst = state.armors[cur];
+        const stones = MS_IDS.filter((id) => have(id) > 0);
+        top = `<div class="item-top">${armorArt(cur, 'lg')}<div>
+            <p><b>${esc(a.name)}</b> ${elMark(a.el, 'sm')}${EL_BY_ID[a.el].name}</p>
+            <p><b>Lv ${inst.lv}/${ARMOR_LV_MAX}</b></p>
+            ${inst.lv < ARMOR_LV_MAX ? bar(inst.exp / armorExpNeed(a, inst.lv), 'thin') : ''}
+            <p>受けるダメージ <b>-${pct(armorDef())}</b></p>
+            <p class="muted">${EL_BY_ID[a.el].name}の敵からは、さらに -${Math.round(ARMOR_RESIST * 100)}%</p>
+        </div></div>
+        <h3 class="sub">強化</h3>
+        ${inst.lv >= ARMOR_LV_MAX ? '<p class="muted">最高のレベルです。</p>' : stones.length ? stones.map((id) => {
+            const toCap = armorStonesToCap(cur, id);
+            return `<div class="feed" data-key="af-${id}">${itemChip(id, have(id))}<small>1 個 ${fmt(armorStoneYen(a, id))} 円</small>
+                <button class="btn sm" data-act="afeed" data-id="${id}" data-n="1">1</button>
+                <button class="btn sm" data-act="afeed" data-id="${id}" data-n="10">10</button>
+                <button class="btn sm primary" data-act="afeed" data-id="${id}" data-n="${toCap}">上限まで ${fmt(Math.min(toCap, have(id)))}</button></div>`;
+        }).join('') : '<p class="muted">魔石は敵を倒すと手に入ります。</p>'}`;
+    } else if (cur) {
+        const ch = CHARM_BY_ID[cur];
+        top = `<div class="item-top">${charmArt(cur, 'lg')}<div>
+            <p><b>${esc(ch.name)}</b> Lv ${charmLv(cur)}/${CHARM_MAX}</p>
+            <p>${esc(ch.desc(charmV(cur)))}</p>
+            <p class="muted">同じお守りを拾うとレベルが上がります。</p>
+        </div></div>`;
+    }
+    const owned = armor ? ARMORS.filter((a) => state.armors[a.id]) : CHARMS.filter((c) => charmLv(c.id));
+    const tiles = owned.map((x) => {
+        const sel = x.id === cur;
+        const sub = armor ? `Lv ${state.armors[x.id].lv}・守り ${pct(armorDefAt(x, state.armors[x.id].lv))}` : `Lv ${charmLv(x.id)}`;
+        return `<button class="wtile gear ${sel ? 'sel' : ''}" data-act="gearpick" data-id="${x.id}" data-key="g-${x.id}">${armor ? armorArt(x.id) : charmArt(x.id)}${armor ? elMark(x.el, 'corner') : ''}<span class="wname">${esc(x.name)}</span><span class="wlv">${sub}</span>${sel ? '<span class="slot-tag">付けている</span>' : ''}</button>`;
+    }).join('');
+    const empty = armor ? '防具はダンジョンの敵がまれに落とします。主ほど落としやすい。' : 'お守りは敵がまれに落とします。レイドの大物ほど落としやすい。';
+    const html = `${dlgHead(armor ? '防具' : 'お守り')}
+    <div class="dlg-body">
+        ${top}
+        <h3 class="sub">${armor ? `持っている防具 ${owned.length}/${ARMORS.length}` : `持っているお守り ${owned.length}/${CHARMS.length}`}</h3>
+        ${owned.length ? `<div class="wgrid">${tiles}</div>` : ''}
+        <p class="muted">${empty}</p>
+        ${cur ? `<button class="btn ghost" data-act="gearoff">${icon('close')}<span>外す</span></button>` : ''}
+    </div>`;
+    morph($('gearDialog'), html);
 }
 
 // ---------- 戦力 ----------
@@ -1017,10 +1089,12 @@ function drainEvents() {
         if (ev.type !== 'win') continue;
         const msgs = [];
         if (ev.weapons.length) msgs.push(`${ev.weapons.map((id) => `${esc(WEAPON_BY_ID[id].name)}`).join('・')}を手に入れた`);
+        const gear = ev.gear || [];
+        if (gear.length) msgs.push(`${gear.map((g) => esc(gearName(g))).join('・')}を手に入れた`);
         const rare = [...new Set(ev.rares)].filter((id) => ITEM_BY_ID[id].rarity >= 3);
         if (rare.length) msgs.push(`${rare.map((id) => esc(ITEM_BY_ID[id].name)).join('・')}が出た`);
         if (ev.ups.length) msgs.push(`素質 +${ev.ups.length}`);
-        if (msgs.length) toast(msgs.join('<br>'), ev.weapons.length || rare.length ? 'rare' : 'good');
+        if (msgs.length) toast(msgs.join('<br>'), ev.weapons.length || gear.length || rare.length ? 'rare' : 'good');
     }
     return any;
 }
@@ -1070,6 +1144,7 @@ function onAct(btn) {
         case 'slotsub': if (id) openWeapon(Number(id)); else openPicker('sub'); changed = false; break;
         case 'weapon': openWeapon(Number(id)); changed = false; break;
         case 'item': openItem(id); changed = false; break;
+        case 'gear': openGear(id); changed = false; break;
         case 'bagtab': bagTab = id; changed = false; break;
         case 'sellN': {
             const r = sellAllN();
@@ -1129,6 +1204,18 @@ function onDialogAct(btn, dialog) {
             dialog.close();
         }
         saveGame(); Sync.touch(); renderAll();
+        return;
+    }
+    if (dialog.id === 'gearDialog') {
+        if (act === 'gearpick') equipGear(gearKind, btn.dataset.id);
+        if (act === 'gearoff') equipGear(gearKind, null);
+        if (act === 'afeed' && state.armor) {
+            const inst = state.armors[state.armor], before = inst.lv;
+            const n = feedArmor(state.armor, btn.dataset.id, Number(btn.dataset.n));
+            if (!n) toast('円か魔石が足りません', 'bad');
+            else if (inst.lv > before) toast(`Lv ${inst.lv} になった`, 'good');
+        }
+        saveGame(); Sync.touch(); renderGearDialog(); renderAll();
         return;
     }
     if (act === 'wpick') {
@@ -1244,7 +1331,7 @@ function bindEvents() {
         if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
         if (!e.repeat && !battle.over) { act_('attack'); drainEvents(); renderAll(); }
     });
-    ['weaponDialog', 'pickDialog', 'itemDialog', 'noticeDialog', 'syncDialog', 'storyDialog', 'heroDialog'].forEach((id) => {
+    ['weaponDialog', 'pickDialog', 'gearDialog', 'itemDialog', 'noticeDialog', 'syncDialog', 'storyDialog', 'heroDialog'].forEach((id) => {
         const d = $(id);
         setupDialog(d, id !== 'storyDialog' && id !== 'syncDialog' && id !== 'heroDialog');
         d.addEventListener('click', (e) => {

@@ -1,7 +1,7 @@
 // ゲームの中身: 状態・戦い・落とし物・レイド・武器の強化・保存
 'use strict';
 
-const APP_VERSION = '3.30';
+const APP_VERSION = '3.31';
 const SAVE_VERSION = 2;
 const AUTO_MS = 600;           // オートで 1 回動くまでの間
 const AUTO_CATCHUP = 6000;     // 裏に回っていた分をまとめて動かす上限の回数
@@ -33,6 +33,7 @@ function makeDefault() {
         dex: {},
         grids: Array.from({ length: GRID_SETS }, () => ({ main: null, subs: [] })), grid: 0,
         abil: { slash: 1 }, equip: ['slash'],
+        armors: {}, armor: null, charms: {}, charm: null,
         board: {}, mpBonus: 0,
         cleared: GATES.map(() => 0), deepMax: 0,
         sel: { kind: 'gate', g: 0, f: 1 },
@@ -221,6 +222,52 @@ function boardVals(board = state.board) {
     return v;
 }
 
+// ---------- 防具とお守り ----------
+const armorDef = () => (state.armor && state.armors[state.armor] ? armorDefAt(ARMOR_BY_ID[state.armor], state.armors[state.armor].lv) : 0);
+const charmLv = (id) => Math.min(CHARM_MAX, state.charms[id] || 0);
+// 付けているお守りの効き目。付けていなければ 0
+const charmV = (id) => (state.charm === id ? CHARM_BY_ID[id].per * charmLv(id) : 0);
+const armorStoneYen = (a, msId) => Math.ceil(ITEM_BY_ID[msId].exp / 10 * (1 + a.tier / 2) * Math.max(0.2, 1 - friendPerk('forge')));
+// 拾った防具・お守りを持ち物に入れる。重なった防具は魔石に、上限を超えたお守りは砥石に変わる
+function gainGear(kind, id, d) {
+    if (kind === 'armor') {
+        if (!state.armors[id]) { state.armors[id] = { lv: 1, exp: 0 }; if (!state.armor) state.armor = id; return { fresh: true }; }
+        const ms = stoneFor(d);
+        addItem(ms, 5);
+        return { conv: ms, n: 5 };
+    }
+    if (charmLv(id) >= CHARM_MAX) { addItem('whet', 1); return { conv: 'whet', n: 1 }; }
+    state.charms[id] = charmLv(id) + 1;
+    if (!state.charm) state.charm = id;
+    return { fresh: state.charms[id] === 1 };
+}
+function feedArmor(id, msId, n) {
+    const a = ARMOR_BY_ID[id], inst = state.armors[id];
+    if (!a || !inst || !ITEM_BY_ID[msId] || !ITEM_BY_ID[msId].exp) return 0;
+    let used = 0;
+    while (used < n && inst.lv < ARMOR_LV_MAX && have(msId) > 0 && state.yen >= armorStoneYen(a, msId)) {
+        addItem(msId, -1);
+        state.yen -= armorStoneYen(a, msId);
+        inst.exp += ITEM_BY_ID[msId].exp;
+        used++;
+        while (inst.lv < ARMOR_LV_MAX && inst.exp >= armorExpNeed(a, inst.lv)) { inst.exp -= armorExpNeed(a, inst.lv); inst.lv++; }
+        if (inst.lv >= ARMOR_LV_MAX) inst.exp = 0;
+    }
+    return used;
+}
+function armorStonesToCap(id, msId) {
+    const a = ARMOR_BY_ID[id], inst = state.armors[id];
+    let need = -inst.exp;
+    for (let L = inst.lv; L < ARMOR_LV_MAX; L++) need += armorExpNeed(a, L);
+    return Math.max(0, Math.ceil(need / ITEM_BY_ID[msId].exp));
+}
+function equipGear(kind, id) {
+    if (kind === 'armor') { if (id && !state.armors[id]) return false; state.armor = id || null; return true; }
+    if (id && !charmLv(id)) return false;
+    state.charm = id || null;
+    return true;
+}
+
 // 主人公の強さ
 function calcStats() {
     const ws = gridWeapons();
@@ -234,6 +281,7 @@ function calcStats() {
     });
     const main = winst(grid().main);
     const bv = boardVals();
+    const arm = state.armor ? ARMOR_BY_ID[state.armor] : null;
     const atk = Math.round((baseAtk(state.lv) + atkSum) * (1 + sk.atk + bv.atk));
     const hp = Math.round((baseHp(state.lv) + hpSum) * (1 + sk.hp + bv.hp));
     return {
@@ -242,8 +290,9 @@ function calcStats() {
         ta: Math.min(0.5, BASE_TA + sk.ta + bv.ta),
         crit: Math.min(0.8, BASE_CRIT + sk.crit + bv.crit),
         ougi: sk.ougi + bv.ougi,
-        def: bv.def,
-        charge: bv.charge,
+        def: bv.def + armorDef(),
+        armorEl: arm ? arm.el : null,
+        charge: bv.charge + charmV('spirit'),
         potions: potionSupply(state.hrank) + bv.potion,
         ougiName: main ? W_TYPES[WEAPON_BY_ID[main.id].type].ougi : '奥義',
     };
@@ -549,7 +598,8 @@ function enemyTurn() {
     }
     const cut = (1 - Math.min(0.9, b.st.def + buffV(b.buffs, 'cut'))) * (1 - buffV(b.ebuffs, 'weaken'));
     const eatk = e.atk * (1 + buffV(e.up, 'rally') + buffV(e.up, 'rage'));
-    const hitOnce = (m) => Math.max(1, Math.round(eatk * m * rnd(0.9, 1.1) * elemCut(b.st.el, e.el) * cut));
+    const resist = e.el && e.el === b.st.armorEl ? 1 - ARMOR_RESIST : 1;
+    const hitOnce = (m) => Math.max(1, Math.round(eatk * m * rnd(0.9, 1.1) * elemCut(b.st.el, e.el) * cut * resist));
     let dmg = hitOnce(special ? SPECIAL_MUL : 1), twice = false;
     if (!special && t === 'double' && chance(T.p)) { dmg = hitOnce(T.v) + hitOnce(T.v); twice = true; }
     b.php = Math.max(0, b.php - dmg);
@@ -561,14 +611,21 @@ function enemyTurn() {
         if (t === 'burn') addAilment('burn', T, 'やけどした');
         if (t === 'glare') addAilment('curse', T, '呪われた  攻撃ダウン');
         if (t === 'rally') { e.up.rally = { v: T.v, turns: T.turns + 1 }; logB(`${e.name}の攻撃が上がった`, 'hurt'); }
-        if (t === 'bind' && b.charge > 0) { b.charge = Math.max(0, b.charge - T.v); logB(`締め付けられた  奥義 -${T.v}%`, 'hurt'); }
+        if (t === 'bind' && b.charge > 0 && !warded('clear', '締め付け')) { b.charge = Math.max(0, b.charge - T.v); logB(`締め付けられた  奥義 -${T.v}%`, 'hurt'); }
     }
 }
 // 毒・やけど・呪いを付ける。同じものは長さを付け直す
 function addAilment(key, T, text) {
+    if (warded(key === 'curse' ? 'clear' : 'ward', { poison: '毒', burn: 'やけど', curse: '呪い' }[key])) return;
     // 毒とやけどはその場で 1 回効くので、呪いより 1 つ短く数える
     battle.pdown[key] = { v: T.v, turns: key === 'curse' ? T.turns + 1 : T.turns };
     logB(text, 'hurt');
+}
+// お守りで防げたら true
+function warded(charmId, what) {
+    if (!chance(charmV(charmId))) return false;
+    logB(`${CHARM_BY_ID[charmId].name}のお守りで${what}を防いだ`, 'guard');
+    return true;
 }
 function sayRage() {
     const b = battle;
@@ -587,6 +644,7 @@ function endTurn() {
         if (b.php <= 0) lose();
     });
     if (b.over) return;
+    if (charmV('life') && b.php < b.pmax) b.php = Math.min(b.pmax, b.php + Math.round(b.pmax * charmV('life')));
     // 再生する敵は体力が少し戻る
     if (e.trait === 'regen' && e.hp > 0 && e.hp < e.maxHp) {
         const h = Math.min(e.maxHp - e.hp, Math.round(e.maxHp * TRAITS.regen.v));
@@ -633,42 +691,48 @@ function win() {
         return;
     }
     let mulYen = 1, mulExp = 1;
+    const luck = 1 + charmV('luck');
+    b.gear = [];
     if (info.raid) {
         const r = info.raid;
         mulYen = 6 * (1 + RANK_FEE * state.hrank);
         mulExp = 6;
         addGot('frag_' + r.el, rndInt(2, 4));
-        if (chance(RAID_CORE)) addGot('core_' + r.el, 1);
-        if (chance(RAID_WEAPON)) b.weapons.push('r_' + r.el);
+        if (chance(RAID_CORE * luck)) addGot('core_' + r.el, 1);
+        if (chance(RAID_WEAPON * luck)) b.weapons.push('r_' + r.el);
         const srW = WEAPONS.find((w) => w.how === 'raidsr' && w.el === r.el);
-        if (srW && deepOpen() && chance(RAID_SR)) b.weapons.push(srW.id);
+        if (srW && deepOpen() && chance(RAID_SR * luck)) b.weapons.push(srW.id);
+        if (chance(GEAR_DROP.charmRaid * luck)) b.gear.push({ kind: 'charm', id: pick(CHARMS).id });
         state.raids = state.raids.filter((x) => x.rid !== r.rid);
         state.stats.raids++;
         b.share = Math.min(1, r.mine / r.maxHp);
     } else {
         const g = info.gate.index;
-        if (chance(DROP.rare * (1 + friendPerk('rare')))) addGot(matId(g, 2), 1);
-        if (info.boss && chance(DROP.bossRare)) addGot(matId(g, 3), 1);
+        if (chance(DROP.rare * (1 + friendPerk('rare')) * luck)) addGot(matId(g, 2), 1);
+        if (info.boss && chance(DROP.bossRare * luck)) addGot(matId(g, 3), 1);
         const dropW = WEAPONS.find((w) => w.how === 'drop' && w.gate === g);
         const bossW = WEAPONS.find((w) => w.how === 'boss' && w.gate === g);
-        if (dropW && chance(DROP.weapon)) b.weapons.push(dropW.id);
-        if (info.boss && bossW && chance(DROP.bossWeapon)) b.weapons.push(bossW.id);
+        if (dropW && chance(DROP.weapon * luck)) b.weapons.push(dropW.id);
+        if (info.boss && bossW && chance(DROP.bossWeapon * luck)) b.weapons.push(bossW.id);
         const srW = WEAPONS.find((w) => w.how === 'sr' && w.gate === g);
-        if (info.boss && srW && chance(DROP.bossSR)) b.weapons.push(srW.id);
+        if (info.boss && srW && chance(DROP.bossSR * luck)) b.weapons.push(srW.id);
+        if (chance((info.boss ? GEAR_DROP.armorBoss : GEAR_DROP.armor) * luck)) b.gear.push({ kind: 'armor', id: 'a' + g });
+        if (chance((info.boss ? GEAR_DROP.charmBoss : GEAR_DROP.charm) * luck)) b.gear.push({ kind: 'charm', id: pick(CHARMS).id });
         if (chance(DROP.whet * (1 + friendPerk('whet')))) addGot('whet', 1);
         if (chance(DROP.awk * (1 + friendPerk('awk')))) addGot('awk', 1);
         if (info.deep && chance(DROP.deep)) addGot('deep', 1);
         if (info.boss) { mulYen = 2; mulExp = 2; }
     }
-    b.yen = Math.round(stageYen(info.d) * mulYen * (1 + friendPerk('yen')));
-    b.exp = Math.round(stageExp(info.d) * mulExp * (1 + friendPerk('exp')));
+    b.yen = Math.round(stageYen(info.d) * mulYen * (1 + friendPerk('yen') + charmV('gold')));
+    b.exp = Math.round(stageExp(info.d) * mulExp * (1 + friendPerk('exp') + charmV('study')));
     // 持ち物に入れる
     Object.assign(b, earn(b.yen));
     Object.entries(b.got).forEach(([id, n]) => addItem(id, n));
     b.weapons.forEach((id) => newWeapon(state, id));
+    b.gear.forEach((g) => Object.assign(g, gainGear(g.kind, g.id, info.d)));
     b.ups = gainExp(b.exp);
     state.stats.stages++;
-    state.stats.rare += b.rares.length + b.weapons.length;
+    state.stats.rare += b.rares.length + b.weapons.length + b.gear.length;
     // 進み
     if (q.kind === 'gate' && q.f > state.cleared[q.g]) {
         state.cleared[q.g] = q.f;
@@ -680,7 +744,7 @@ function win() {
         session.clears++;
         session.yen += b.yen;
         session.exp += b.exp;
-        session.rares += b.rares.length + b.weapons.length;
+        session.rares += b.rares.length + b.weapons.length + b.gear.length;
         Object.entries(b.got).forEach(([id, n]) => { session.got[id] = (session.got[id] || 0) + n; });
         b.weapons.forEach((id) => { session.weapons[id] = (session.weapons[id] || 0) + 1; });
     }
@@ -690,7 +754,7 @@ function win() {
     if (q.kind === 'gate') b.offer = finishOffer(q);
     if (!info.raid) b.raid = maybeSpawnRaid();
     if (!info.raid && !b.offer) b.newOffer = maybeOffer();
-    events.push({ type: 'win', q: { ...q }, rares: b.rares.slice(), weapons: b.weapons.slice(), ups: b.ups.slice(), raid: b.raid || null });
+    events.push({ type: 'win', q: { ...q }, rares: b.rares.slice(), weapons: b.weapons.slice(), gear: b.gear.slice(), ups: b.ups.slice(), raid: b.raid || null });
 }
 // 昇格試験に落ちた。治療費もけがもない
 function failExam(why) {
@@ -809,7 +873,7 @@ function act(kind, id) {
         // 支給の分から使い、なくなったら買った分を使う
         if (b.potions > 0) b.potions--;
         else { state.meds--; b.medUsed++; }
-        const h = Math.round(b.pmax * POTION_HEAL);
+        const h = Math.round(b.pmax * POTION_HEAL * (1 + charmV('medic')));
         b.php = Math.min(b.pmax, b.php + h);
         logB(`回復薬  +${fmtN(h)}${cureAilments() ? '  治った' : ''}`, 'heal');
         return true;
@@ -1206,6 +1270,13 @@ function mergeState(p) {
     if (Array.isArray(p.offers)) s.offers = p.offers.filter((o) => o && Number.isInteger(o.id) && Number.isInteger(o.g) && GATES[o.g] && Number.isInteger(o.f) && o.f >= 1 && o.f <= FLOORS && CLIENTS[o.who])
         .slice(0, OFFER_MAX).map((o) => ({ id: o.id, who: o.who, g: o.g, f: o.f, yen: Math.floor(num(o.yen)), until: num(o.until) }));
     s.offerSeq = Math.max(Math.floor(num(p.offerSeq)), ...s.offers.map((o) => o.id), 0);
+    Object.entries(obj(p.armors)).forEach(([id, a]) => {
+        if (!ARMOR_BY_ID[id] || !a || typeof a !== 'object') return;
+        s.armors[id] = { lv: Math.min(ARMOR_LV_MAX, Math.max(1, Math.floor(num(a.lv, 1)))), exp: Math.floor(num(a.exp)) };
+    });
+    s.armor = s.armors[p.armor] ? p.armor : null;
+    Object.entries(obj(p.charms)).forEach(([id, n]) => { if (CHARM_BY_ID[id] && num(n) >= 1) s.charms[id] = Math.min(CHARM_MAX, Math.floor(n)); });
+    s.charm = s.charms[p.charm] ? p.charm : null;
     s.auto = !!p.auto;
     if (typeof p.hero === 'string' && (self.PORTRAITS || []).includes(p.hero)) s.hero = p.hero;
     s.name = cleanName(p.name);
