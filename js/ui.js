@@ -369,15 +369,18 @@ function towerSheet(pw, warn) {
         ${warn ? `<div class="uses">${warn}</div>` : ''}
         <button class="btn primary go" data-act="tower" data-n="${n}">${icon('play')}<span>${n} 階へ出発</span><small class="rec t-${tone(pw, recPower(towerD(n)))}">目安 ${fmt(recPower(towerD(n)))}</small></button></div>`;
 }
-// 宝物庫のカード。鍵の数と、出るもの
+// 宝物庫のカード。ゲートを選び、鍵の数と出るものを見る
+let vaultG = null;
 function vaultSheet(pw, warn) {
-    const keys = have('vkey'), d = vaultD(maxD()), g = vaultGate();
+    const keys = have('vkey'), d = vaultD(maxD()), gs = vaultGates();
+    const g = gs.find((x) => x.index === vaultG) || gs[gs.length - 1];
     return `<div class="sheet" data-key="sheet-vault">
-        <div class="sheet-head">${icon('gift')}<b>宝物庫</b><span class="gprog">${itemArt('vkey', 'sm')}${fmt(keys)} 本</span></div>
+        <div class="sheet-head">${icon('gift')}<b>${esc(g.name)}の宝物庫</b><span class="gprog">${itemArt('vkey', 'sm')}${fmt(keys)} 本</span></div>
+        <div class="vault-gates">${gs.map((x) => `<button class="vg ${x === g ? 'sel' : ''}" data-act="vaultg" data-id="${x.index}">${elMark(x.el, 'sm')}<span>${esc(x.name)}</span></button>`).join('')}</div>
         <div class="drops">${[1, 2, 3].map((k) => `<span class="drop">${itemArt(matId(g.index, k), 'sm')}<b>${fmt(have(matId(g.index, k)))}</b></span>`).join('')}<span class="drop">${itemArt(stoneFor(d), 'sm')}<b>${fmt(have(stoneFor(d)))}</b></span></div>
-        <p class="muted">円と魔石、${esc(g.name)}の素材がたくさん出る。強さは今の進みに合わせて変わる。入ると鍵を 1 本使い、負けても戻らない。鍵は敵がまれに落とし、緊急討伐では必ず手に入る。</p>
+        <p class="muted">ゲートの奥には隠れた宝物庫があり、そのゲートで生まれた素材が貯まっている。鍵はどの扉にも合う合鍵で、越えたゲートなら選んで入れる。円と魔石もたくさん出る。強さは今の進みに合わせて変わる。入ると鍵を 1 本使い、負けても戻らない。鍵は敵がまれに落とし、緊急討伐では必ず手に入る。</p>
         ${warn ? `<div class="uses">${warn}</div>` : ''}
-        <button class="btn primary go" data-act="vault" ${keys > 0 ? '' : 'disabled'}>${icon('play')}<span>${keys > 0 ? '鍵を使って入る' : '鍵がない'}</span><small class="rec t-${tone(pw, recPower(d))}">目安 ${fmt(recPower(d))}</small></button></div>`;
+        <button class="btn primary go" data-act="vault" data-id="${g.index}" ${keys > 0 ? '' : 'disabled'}>${icon('play')}<span>${keys > 0 ? '鍵を使って入る' : '鍵がない'}</span><small class="rec t-${tone(pw, recPower(d))}">目安 ${fmt(recPower(d))}</small></button></div>`;
 }
 // 闘技場のカード。階級を選んで、出てくる選手を見る
 let arenaK = null;
@@ -1197,7 +1200,8 @@ function onAct(btn) {
     switch (act) {
         case 'gate': openGate = id === 'deep' || SPOTS.some((s) => s.id === id) ? id : Number(id); changed = false; break;
         case 'tower': startFrom({ kind: 'tower', n: Number(btn.dataset.n) }); break;
-        case 'vault': startFrom({ kind: 'vault' }); break;
+        case 'vault': startFrom({ kind: 'vault', g: Number(id) }); break;
+        case 'vaultg': vaultG = Number(id); changed = false; break;
         case 'arenak': arenaK = Number(id); changed = false; break;
         case 'arena': startFrom({ kind: 'arena', k: Number(id) }); break;
         case 'trainel': trainEl = id; changed = false; break;

@@ -1,7 +1,7 @@
 // ゲームの中身: 状態・戦い・落とし物・レイド・武器の強化・保存
 'use strict';
 
-const APP_VERSION = '3.35';
+const APP_VERSION = '3.36';
 const SAVE_VERSION = 2;
 const AUTO_MS = 600;           // オートで 1 回動くまでの間
 const AUTO_CATCHUP = 6000;     // 裏に回っていた分をまとめて動かす上限の回数
@@ -420,8 +420,8 @@ const findRaid = (rid) => state.raids.find((r) => r.rid === rid) || null;
 const towerOpen = () => gatesCleared() >= TOWER_OPEN;
 const vaultOpen = () => gatesCleared() >= VAULT.open;
 const arenaOpen = (k) => !!ARENA[k - 1] && gatesCleared() >= ARENA[k - 1].open;
-// 宝物庫の素材を落とすゲート。越えた中でいちばん奥
-const vaultGate = () => GATES[Math.max(0, state.cleared.map((c, i) => (c > 0 ? i : -1)).reduce((a, b) => Math.max(a, b), 0))];
+// 宝物庫に入れるゲート。越えたところ
+const vaultGates = () => GATES.filter((g, i) => state.cleared[i] >= FLOORS);
 const trainOpen = (lv) => !!TRAIN_LVS[lv - 1] && gatesCleared() >= TRAIN_LVS[lv - 1].open;
 // 修行場の落とし物に使うゲート。その属性で、段の強さに近いところ
 function trainGate(el, d) {
@@ -443,8 +443,9 @@ function questInfo(q) {
         return A ? { name: `闘技場 ${A.name}`, d: A.d, el: null, arena: A, waves: A.fighters.length } : null;
     }
     if (q.kind === 'vault') {
-        const gate = vaultGate();
-        return { name: '宝物庫', gate, d: vaultD(maxD()), boss: true, el: pick(ELEMENTS).id, vault: true, pool: VAULT.enemies, bossE: VAULT.boss };
+        const gate = GATES[q.g];
+        if (!gate) return null;
+        return { name: `${gate.name}の宝物庫`, gate, d: vaultD(maxD()), boss: true, el: pick(ELEMENTS).id, vault: true, pool: VAULT.enemies, bossE: VAULT.boss };
     }
     if (q.kind === 'tower') {
         return { name: `試練の塔 ${q.n} 階`, gate: GATES[towerGate(q.n)], d: towerD(q.n), boss: q.n % TOWER_EVERY === 0, el: GATES[towerGate(q.n)].el, tower: true, waves: 1 };
@@ -468,7 +469,7 @@ function questOpen(q) {
     if (q.kind === 'deep') return deepOpen() && q.n >= 1 && q.n <= state.deepMax + 1;
     if (q.kind === 'exam') return q.r > 0 && q.r === nextExam();
     if (q.kind === 'train') return !!EL_BY_ID[q.el] && trainOpen(q.lv);
-    if (q.kind === 'vault') return vaultOpen() && have('vkey') > 0;
+    if (q.kind === 'vault') return vaultOpen() && have('vkey') > 0 && state.cleared[q.g] >= FLOORS;
     if (q.kind === 'arena') return arenaOpen(q.k);
     if (q.kind === 'tower') return towerOpen() && q.n >= 1 && q.n <= state.towerMax + 1;
     const r = findRaid(q.rid);
@@ -1355,7 +1356,7 @@ function mergeState(p) {
     const sel = obj(p.sel);
     if (sel.kind === 'gate' && Number.isInteger(sel.g) && Number.isInteger(sel.f)) s.sel = { kind: 'gate', g: sel.g, f: sel.f };
     if (sel.kind === 'deep' && Number.isInteger(sel.n)) s.sel = { kind: 'deep', n: sel.n };
-    if (sel.kind === 'vault') s.sel = { kind: 'vault' };
+    if (sel.kind === 'vault' && Number.isInteger(sel.g)) s.sel = { kind: 'vault', g: sel.g };
     if (sel.kind === 'arena' && Number.isInteger(sel.k)) s.sel = { kind: 'arena', k: sel.k };
     if (sel.kind === 'tower' && Number.isInteger(sel.n)) s.sel = { kind: 'tower', n: sel.n };
     if (sel.kind === 'train' && EL_BY_ID[sel.el] && Number.isInteger(sel.lv)) s.sel = { kind: 'train', el: sel.el, lv: sel.lv };

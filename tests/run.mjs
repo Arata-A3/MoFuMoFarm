@@ -798,14 +798,17 @@ test('特別な場所: 宝物庫は鍵で入り、円と魔石が多い', async 
     await open();
     await run(`
         ${STRONG}
-        state.cleared[0] = FLOORS; state.cleared[1] = 2; openApp('map');
+        state.cleared[0] = state.cleared[2] = FLOORS; state.cleared[1] = 2; openApp('map');
         document.querySelector('[data-act=gate][data-id=vault]').click();
         ok(document.querySelector('.go[data-act=vault]').disabled, '鍵がないと入れない');
-        ok(!startQuest({ kind: 'vault' }), '鍵がないと始まらない');
-        give('vkey', 2); renderAll();
+        ok(!startQuest({ kind: 'vault', g: 0 }), '鍵がないと始まらない');
+        give('vkey', 3); renderAll();
+        ok(!document.querySelector('[data-act=vaultg][data-id="1"]'), '越えていないゲートは選べない');
+        ok(!startQuest({ kind: 'vault', g: 1 }), '越えていないゲートには入れない');
+        document.querySelector('[data-act=vaultg][data-id="0"]').click();
         document.querySelector('.go[data-act=vault]').click();
-        ok(battle && battle.q.kind === 'vault', '入れる'); eq(have('vkey'), 1, '鍵を 1 本使う');
-        eq(battle.info.gate.index, 1, '越えた中でいちばん奥の素材');
+        ok(battle && battle.q.kind === 'vault', '入れる'); eq(have('vkey'), 2, '鍵を 1 本使う');
+        eq(battle.info.gate.index, 0, '選んだゲートの素材');
         const ms = stoneFor(battle.info.d);
         ${winOnce}
         ok(battle.over === 'win' && battle.got[ms] >= 9, '魔石が多い');
