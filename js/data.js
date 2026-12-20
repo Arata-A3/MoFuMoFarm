@@ -130,11 +130,10 @@ const towerReward = (n) => ({ yen: stageYen(towerD(n)) * 5, whet: 1 + Math.floor
 
 // ---------- 特別な場所: 宝物庫 ----------
 // ゲートの奥に隠れた部屋で、そのゲートで生まれた素材が貯まっている。鍵はどのゲートの扉にも合う合鍵。
-// 越えたゲートを選び、鍵を 1 本使って入る。強さは今の進みに合わせ、円・魔石・素材が多い
+// 越えたゲートを選び、鍵を 1 本使って開ける。敵はいない。円と魔石の量は今の進みに合わせる
 const VAULT = {
     open: 1, // 開くのに要る、越えたゲートの数
-    enemies: [['金色スライム', 'blob'], ['宝箱もどき', 'golem'], ['金色の蛾', 'bug']], boss: ['宝の番人', 'dragon'],
-    yen: 4, stones: [3, 6], rare: 0.5, bossRare: 0.15, whet: 0.3, awk: 0.3,
+    yen: 8, mats: [[0, 6, 12], [1, 6, 12]], stones: [12, 24], rare: 0.5, bossRare: 0.15, whet: 0.3, awk: 0.3,
 };
 const vaultD = (top) => Math.max(3, top - 3);
 const KEY_DROP = { quest: 0.04, boss: 0.12 };

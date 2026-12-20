@@ -676,6 +676,8 @@ h3.sub { font-size: 13px; color: var(--muted); margin: 14px 0 6px; font-weight: 
 .vg { display: inline-flex; align-items: center; gap: 4px; padding: 4px 10px 4px 4px; border-radius: 99px; border: 1.5px solid var(--line); background: var(--tile); font-size: 13px; }
 .vg .el-mark { width: 20px; height: 20px; }
 .vg.sel { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, var(--tile)); font-weight: 700; }
+.vault-got { display: flex; flex-direction: column; gap: 6px; padding: 10px; border-radius: 12px; background: color-mix(in srgb, #e0b13a 14%, var(--panel2)); animation: vaultpop .35s ease-out; }
+@keyframes vaultpop { from { transform: scale(.94); opacity: 0; } to { transform: none; opacity: 1; } }
 .el-picks { display: flex; gap: 6px; justify-content: space-between; }
 .el-pick { flex: 1; max-width: 52px; aspect-ratio: 1; display: grid; place-items: center; border-radius: 12px; border: 2px solid var(--line); background: var(--tile); }
 .el-pick .el-mark { width: 26px; height: 26px; }

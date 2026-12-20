@@ -312,7 +312,7 @@ function gateSheet(pw) {
     const warn = [state.debt ? `<span class="chip lack">ツケ ${yen(state.debt)}</span>` : '', injuryNow() > 0 ? `<span class="chip lack">けが 体力 -${Math.round(injuryNow() * 100)}%・${fmtDur(injuryLeftSec())}</span>` : ''].join('');
     if (openGate === 'train') return trainSheet(pw, warn);
     if (openGate === 'tower') return towerSheet(pw, warn);
-    if (openGate === 'vault') return vaultSheet(pw, warn);
+    if (openGate === 'vault') return vaultSheet();
     if (openGate === 'arena') return arenaSheet(pw, warn);
     if (openGate === 'deep') {
         const n = state.deepMax + 1;
@@ -370,17 +370,17 @@ function towerSheet(pw, warn) {
         <button class="btn primary go" data-act="tower" data-n="${n}">${icon('play')}<span>${n} 階へ出発</span><small class="rec t-${tone(pw, recPower(towerD(n)))}">目安 ${fmt(recPower(towerD(n)))}</small></button></div>`;
 }
 // 宝物庫のカード。ゲートを選び、鍵の数と出るものを見る
-let vaultG = null;
-function vaultSheet(pw, warn) {
+let vaultG = null, vaultLast = null; // 選んでいるゲートと、最後に開けた中身
+function vaultSheet() {
     const keys = have('vkey'), d = vaultD(maxD()), gs = vaultGates();
     const g = gs.find((x) => x.index === vaultG) || gs[gs.length - 1];
     return `<div class="sheet" data-key="sheet-vault">
         <div class="sheet-head">${icon('gift')}<b>${esc(g.name)}の宝物庫</b><span class="gprog">${itemArt('vkey', 'sm')}${fmt(keys)} 本</span></div>
         <div class="vault-gates">${gs.map((x) => `<button class="vg ${x === g ? 'sel' : ''}" data-act="vaultg" data-id="${x.index}">${elMark(x.el, 'sm')}<span>${esc(x.name)}</span></button>`).join('')}</div>
         <div class="drops">${[1, 2, 3].map((k) => `<span class="drop">${itemArt(matId(g.index, k), 'sm')}<b>${fmt(have(matId(g.index, k)))}</b></span>`).join('')}<span class="drop">${itemArt(stoneFor(d), 'sm')}<b>${fmt(have(stoneFor(d)))}</b></span></div>
-        <p class="muted">ゲートの奥には隠れた宝物庫があり、そのゲートで生まれた素材が貯まっている。鍵はどの扉にも合う合鍵で、越えたゲートなら選んで入れる。円と魔石もたくさん出る。強さは今の進みに合わせて変わる。入ると鍵を 1 本使い、負けても戻らない。鍵は敵がまれに落とし、緊急討伐では必ず手に入る。</p>
-        ${warn ? `<div class="uses">${warn}</div>` : ''}
-        <button class="btn primary go" data-act="vault" data-id="${g.index}" ${keys > 0 ? '' : 'disabled'}>${icon('play')}<span>${keys > 0 ? '鍵を使って入る' : '鍵がない'}</span><small class="rec t-${tone(pw, recPower(d))}">目安 ${fmt(recPower(d))}</small></button></div>`;
+        ${vaultLast ? `<div class="vault-got" data-key="vgot-${vaultLast.seq}"><b>${esc(GATES[vaultLast.g].name)}の宝物庫を開けた</b><div class="uses">${yen(vaultLast.yen)}${Object.entries(vaultLast.got).sort((x, y) => ITEM_BY_ID[y[0]].rarity - ITEM_BY_ID[x[0]].rarity).map(([id, n]) => itemChip(id, n)).join('')}</div></div>` : ''}
+        <p class="muted">ゲートの奥には隠れた宝物庫があり、そのゲートで生まれた素材が貯まっている。鍵はどの扉にも合う合鍵で、越えたゲートなら選んで開けられる。円と魔石もたくさん出て、量は今の進みに合わせて変わる。鍵は敵がまれに落とし、緊急討伐では必ず手に入る。</p>
+        <button class="btn primary go" data-act="vault" data-id="${g.index}" ${keys > 0 ? '' : 'disabled'}>${icon('gift')}<span>${keys > 0 ? '鍵を使って開ける' : '鍵がない'}</span></button></div>`;
 }
 // 闘技場のカード。階級を選んで、出てくる選手を見る
 let arenaK = null;
@@ -1200,7 +1200,11 @@ function onAct(btn) {
     switch (act) {
         case 'gate': openGate = id === 'deep' || SPOTS.some((s) => s.id === id) ? id : Number(id); changed = false; break;
         case 'tower': startFrom({ kind: 'tower', n: Number(btn.dataset.n) }); break;
-        case 'vault': startFrom({ kind: 'vault', g: Number(id) }); break;
+        case 'vault': {
+            const r = openVault(Number(id));
+            if (r) { vaultLast = { ...r, seq: (vaultLast ? vaultLast.seq : 0) + 1 }; toast('宝物庫を開けた', 'rare'); }
+            break;
+        }
         case 'vaultg': vaultG = Number(id); changed = false; break;
         case 'arenak': arenaK = Number(id); changed = false; break;
         case 'arena': startFrom({ kind: 'arena', k: Number(id) }); break;
