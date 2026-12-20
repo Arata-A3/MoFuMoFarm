@@ -128,6 +128,16 @@ const towerGate = (n) => (n - 1) % GATES.length;
 const TOWER_YEN = 0.4; // 1 体だけなので、稼ぎはクエストより少ない
 const towerReward = (n) => ({ yen: stageYen(towerD(n)) * 5, whet: 1 + Math.floor(n / 30), awk: 1 + Math.floor(n / 30) });
 
+// ---------- 特別な場所: 宝物庫 ----------
+// 鍵を 1 本使って入る。強さは今の進みに合わせ、円・魔石・素材が多い
+const VAULT = {
+    open: 1, // 開くのに要る、越えたゲートの数
+    enemies: [['金色スライム', 'blob'], ['宝箱もどき', 'golem'], ['金色の蛾', 'bug']], boss: ['宝の番人', 'dragon'],
+    yen: 4, stones: [3, 6], rare: 0.5, bossRare: 0.15, whet: 0.3, awk: 0.3,
+};
+const vaultD = (top) => Math.max(3, top - 3);
+const KEY_DROP = { quest: 0.04, boss: 0.12 };
+
 // 敵の個性。形ごとに 1 つ
 const TRAITS = {
     regen: { name: '再生', desc: '毎ターン体力が少し戻る', v: 0.04 },
@@ -202,6 +212,7 @@ ITEMS.push(
     { id: 'ms4', name: '魔石・特大', rarity: 4, shape: 'gem', color: '#d04f8f', sell: 2500, exp: 30000, desc: '武器を強くするのに使う。深層で手に入る。' },
     { id: 'whet', name: '鍛錬の砥石', rarity: 3, shape: 'stone', color: '#8f9aa6', sell: 200, desc: '武器のスキルのレベルを上げる。' },
     { id: 'awk', name: '覚醒の欠片', rarity: 3, shape: 'shard', color: '#d86fc6', sell: 200, desc: '能力のレベルを上げる。' },
+    { id: 'vkey', name: '宝物庫の鍵', rarity: 3, shape: 'key', color: '#e0b13a', sell: 300, desc: '宝物庫に 1 回入れる。敵がまれに落とし、緊急討伐では必ず手に入る。' },
     { id: 'deep', name: '深層の結晶', rarity: 4, shape: 'crystal', color: '#4a4fb0', sell: 500, desc: '深層で手に入る。修練の点に換えられる。' },
 );
 const ITEM_BY_ID = Object.fromEntries(ITEMS.map((i) => [i.id, i]));

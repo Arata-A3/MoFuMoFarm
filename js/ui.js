@@ -312,6 +312,7 @@ function gateSheet(pw) {
     const warn = [state.debt ? `<span class="chip lack">ツケ ${yen(state.debt)}</span>` : '', injuryNow() > 0 ? `<span class="chip lack">けが 体力 -${Math.round(injuryNow() * 100)}%・${fmtDur(injuryLeftSec())}</span>` : ''].join('');
     if (openGate === 'train') return trainSheet(pw, warn);
     if (openGate === 'tower') return towerSheet(pw, warn);
+    if (openGate === 'vault') return vaultSheet(pw, warn);
     if (openGate === 'deep') {
         const n = state.deepMax + 1;
         const fl = [Math.max(1, n - 1), n].filter((v, i, a) => a.indexOf(v) === i);
@@ -367,10 +368,21 @@ function towerSheet(pw, warn) {
         ${warn ? `<div class="uses">${warn}</div>` : ''}
         <button class="btn primary go" data-act="tower" data-n="${n}">${icon('play')}<span>${n} 階へ出発</span><small class="rec t-${tone(pw, recPower(towerD(n)))}">目安 ${fmt(recPower(towerD(n)))}</small></button></div>`;
 }
+// 宝物庫のカード。鍵の数と、出るもの
+function vaultSheet(pw, warn) {
+    const keys = have('vkey'), d = vaultD(maxD()), g = vaultGate();
+    return `<div class="sheet" data-key="sheet-vault">
+        <div class="sheet-head">${icon('gift')}<b>宝物庫</b><span class="gprog">${itemArt('vkey', 'sm')}${fmt(keys)} 本</span></div>
+        <div class="drops">${[1, 2, 3].map((k) => `<span class="drop">${itemArt(matId(g.index, k), 'sm')}<b>${fmt(have(matId(g.index, k)))}</b></span>`).join('')}<span class="drop">${itemArt(stoneFor(d), 'sm')}<b>${fmt(have(stoneFor(d)))}</b></span></div>
+        <p class="muted">円と魔石、${esc(g.name)}の素材がたくさん出る。強さは今の進みに合わせて変わる。入ると鍵を 1 本使い、負けても戻らない。鍵は敵がまれに落とし、緊急討伐では必ず手に入る。</p>
+        ${warn ? `<div class="uses">${warn}</div>` : ''}
+        <button class="btn primary go" data-act="vault" ${keys > 0 ? '' : 'disabled'}>${icon('play')}<span>${keys > 0 ? '鍵を使って入る' : '鍵がない'}</span><small class="rec t-${tone(pw, recPower(d))}">目安 ${fmt(recPower(d))}</small></button></div>`;
+}
 // 地図の下の、特別な場所の札
 const SPOTS = [
     { id: 'train', name: '属性の修行場', icon: 'star', open: () => trainOpen(1) },
     { id: 'tower', name: '試練の塔', icon: 'flag', open: () => towerOpen() },
+    { id: 'vault', name: '宝物庫', icon: 'gift', open: () => vaultOpen() },
 ];
 const spotOpen = (id) => SPOTS.some((s) => s.id === id && s.open());
 function spotRow() {
@@ -1164,6 +1176,7 @@ function onAct(btn) {
     switch (act) {
         case 'gate': openGate = id === 'deep' || SPOTS.some((s) => s.id === id) ? id : Number(id); changed = false; break;
         case 'tower': startFrom({ kind: 'tower', n: Number(btn.dataset.n) }); break;
+        case 'vault': startFrom({ kind: 'vault' }); break;
         case 'trainel': trainEl = id; changed = false; break;
         case 'train': startFrom({ kind: 'train', el: btn.dataset.el, lv: Number(btn.dataset.lv) }); break;
         case 'app': openApp(id); return;

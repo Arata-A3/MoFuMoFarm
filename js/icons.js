@@ -160,6 +160,7 @@ const ITEM_ART = {
     relic: (c) => `<circle cx="24" cy="24" r="17" fill="${shade(c, 0.2)}" ${ow}/><circle cx="24" cy="24" r="11" fill="${c}" ${ow}/><path d="M24 13l3 8 8 3-8 3-3 8-3-8-8-3 8-3z" fill="#fff" opacity=".85"/>`,
     orb: (c) => `<circle cx="24" cy="24" r="17" fill="${c}" ${ow}/><circle cx="24" cy="24" r="10" fill="${shade(c, 0.35)}" opacity=".7"/><circle cx="18" cy="17" r="4" fill="#fff" opacity=".75"/>`,
     gem: (c) => `<path d="M8 18l8-10h16l8 10-16 24z" fill="${c}" ${ow}/><path d="M8 18h32M16 8l4 10 4-10 4 10 4-10M20 18l4 24 4-24" stroke="${shade(c, 0.4)}" stroke-width="1.2" fill="none"/>`,
+    key: (c) => `<circle cx="15" cy="24" r="9" fill="${c}" ${ow}/><circle cx="15" cy="24" r="3.5" fill="${shade(c, -0.45)}"/><path d="M23 21h20v6h-4v6h-5v-6h-3v4h-5v-4h-3z" fill="${c}" ${ow}/><path d="M9 20a7 7 0 0 1 6-4" stroke="#fff" stroke-width="1.6" fill="none" opacity=".7"/>`,
     stone: (c) => `<path d="M6 30l6-12h24l6 12-6 8H12z" fill="${c}" ${ow}/><path d="M12 18h24l-3 6H15z" fill="${shade(c, 0.35)}"/><path d="M14 32h20" stroke="${shade(c, -0.3)}" stroke-width="1.4"/>`,
 };
 function itemArt(id, cls = '') {

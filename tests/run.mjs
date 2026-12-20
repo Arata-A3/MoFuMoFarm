@@ -794,6 +794,31 @@ test('特別な場所: 試練の塔は 1 階ずつ上り、節目の階でごほ
     `);
 });
 
+test('特別な場所: 宝物庫は鍵で入り、円と魔石が多い', async () => {
+    await open();
+    await run(`
+        ${STRONG}
+        state.cleared[0] = FLOORS; state.cleared[1] = 2; openApp('map');
+        document.querySelector('[data-act=gate][data-id=vault]').click();
+        ok(document.querySelector('.go[data-act=vault]').disabled, '鍵がないと入れない');
+        ok(!startQuest({ kind: 'vault' }), '鍵がないと始まらない');
+        give('vkey', 2); renderAll();
+        document.querySelector('.go[data-act=vault]').click();
+        ok(battle && battle.q.kind === 'vault', '入れる'); eq(have('vkey'), 1, '鍵を 1 本使う');
+        eq(battle.info.gate.index, 1, '越えた中でいちばん奥の素材');
+        const ms = stoneFor(battle.info.d);
+        ${winOnce}
+        ok(battle.over === 'win' && battle.got[ms] >= 9, '魔石が多い');
+        ok(battle.log.some(l => l.text.includes('宝の番人')), '最後に番人');
+        ok(!battle.got.vkey, '宝物庫では鍵は出ない'); closeBattle();
+        const keep = { ...KEY_DROP }; KEY_DROP.quest = 1;
+        startQuest({ kind: 'gate', g: 0, f: 1 });
+        { ${winOnce} }
+        ok(battle.got.vkey === 1, 'ふつうのクエストで鍵が出る'); Object.assign(KEY_DROP, keep); closeBattle();
+        eq(mergeState(JSON.parse(JSON.stringify(state))).inv.vkey, have('vkey'), '鍵は持ち物に残る');
+    `);
+});
+
 test('装備: 防具とお守りを拾い、付けて、効く', async () => {
     await open();
     await run(`
@@ -988,7 +1013,7 @@ if (process.env.SHOTS) {
                     if (tag !== 'phone' && !['home', 'map', 'status'].includes(t)) continue;
                     if (t === 'board') await run(`boardSel = '1,3';`);
                     await run(`openApp('${t}'); if ('${t}' === 'map') { openGate = 3; renderAll(); }`); await sleep(150); await shot(`${tag}-${theme}-${t}`);
-                    if (t === 'map' && tag === 'phone') { await run(`openGate = 'train'; trainEl = 'water'; renderAll();`); await sleep(150); await shot(`${tag}-${theme}-train`); await run(`openGate = 'tower'; renderAll();`); await sleep(150); await shot(`${tag}-${theme}-tower`); }
+                    if (t === 'map' && tag === 'phone') { await run(`openGate = 'train'; trainEl = 'water'; renderAll();`); await sleep(150); await shot(`${tag}-${theme}-train`); await run(`openGate = 'tower'; renderAll();`); await sleep(150); await shot(`${tag}-${theme}-tower`); await run(`give('vkey', 3); openGate = 'vault'; renderAll();`); await sleep(150); await shot(`${tag}-${theme}-vault`); }
                 }
                 if (tag === 'phone') { await run(`gainGear('armor', 'a3', 1); gainGear('armor', 'a0', 1); gainGear('charm', 'luck', 1); gainGear('charm', 'ward', 1); bagTab = 'grid'; openApp('bag'); openGear('armor');`); await sleep(150); await shot(`${tag}-${theme}-gear-armor`); await run(`openGear('charm');`); await sleep(150); await shot(`${tag}-${theme}-gear-charm`); await run(`$('gearDialog').close();`); }
                 if (tag === 'phone' || tag === 'small') for (const b of ['grid', 'weapons', 'items']) { await run(`bagTab = '${b}'; openApp('bag');`); await sleep(150); await shot(`${tag}-${theme}-bag-${b}`); }
