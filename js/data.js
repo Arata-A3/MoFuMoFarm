@@ -153,6 +153,44 @@ const ARENA_REC = 2.6;  // 闘技場。選手 4 人と続けて戦い、体力�
 const BOSS_REC = 2.3;   // 主の出る階。ゲートと深層の主の階、修行場
 const arenaReward = (k) => ({ yen: stageYen(ARENA[k - 1].d) * 20, whet: k + 1, awk: k + 1 });
 
+// ---------- 賞金首 ----------
+// 対策室が手配する、ゲートに居ついた名の知れた怪物。越えたゲートの 1 から 4 階のどこかにいる
+const BOUNTIES = [
+    { name: '終電のネズミ王', shape: 'beast', el: 'earth', trait: 'swift', crime: '終電後の駅で作業員を襲った' },
+    { name: '赤い長靴の影', shape: 'ghost', el: 'dark', trait: 'phase', crime: '通学路で子どもを追い回した' },
+    { name: '下水の大ヌシ', shape: 'blob', el: 'water', trait: 'regen', crime: '下水道の点検班を飲み込みかけた' },
+    { name: '屋上の黒い翼', shape: 'bird', el: 'wind', trait: 'double', crime: 'ビルの窓を割って回った' },
+    { name: '火の粉の大トカゲ', shape: 'dragon', el: 'fire', trait: 'burn', crime: '倉庫街に火を付けた' },
+    { name: '灯台の一つ目', shape: 'eye', el: 'light', trait: 'glare', crime: '船の明かりを狂わせた' },
+    { name: '錆びた甲冑', shape: 'knight', el: 'earth', trait: 'rally', crime: '探索者の一団を退けた' },
+    { name: '鉄骨の番人', shape: 'golem', el: 'fire', trait: 'harden', crime: '工事現場を占拠した' },
+    { name: '毒沼の大グモ', shape: 'bug', el: 'water', trait: 'poison', crime: '公園の池を毒で濁らせた' },
+    { name: '水路の白ヘビ', shape: 'serpent', el: 'water', trait: 'bind', crime: '水門を締め上げて壊した' },
+    { name: 'つむじ風のイタチ', shape: 'beast', el: 'wind', trait: 'swift', crime: '商店街の看板を切り落とした' },
+    { name: '夜明けの聖像', shape: 'golem', el: 'light', trait: 'harden', crime: '朝の広場で人を立ちすくませた' },
+];
+const BOUNTY_OPEN = 4;          // 手配書が届き始める、越えたゲートの数
+const BOUNTY_WAIT = 2 * 3600;   // 倒してから次の手配書までの秒
+const BOUNTY_HP = 5;            // ふつうの敵の何倍か
+const BOUNTY_ATK = 1.6;
+const BOUNTY_REC = 2.6;
+const bountyReward = (d) => ({ yen: stageYen(d) * 15, whet: 2 + Math.floor(d / 30), awk: 2 + Math.floor(d / 30) });
+
+// ---------- 周回の目標 ----------
+// 熟練: ゲートごとの周回。そこの怪物の戦い方が身について、属性ごとの力が少し伸びる
+const MASTERY_RUNS = [10, 30, 100, 300, 1000];
+const MASTERY_EL = {
+    fire: { key: 'atk', v: 0.02, name: '攻撃' },
+    earth: { key: 'hp', v: 0.02, name: '体力' },
+    water: { key: 'def', v: 0.01, name: '守り' },
+    wind: { key: 'da', v: 0.01, name: '二回攻撃' },
+    dark: { key: 'crit', v: 0.01, name: '会心' },
+    light: { key: 'charge', v: 0.03, name: '奥義ゲージ' },
+};
+// 場数: すべての周回の合計。攻撃と体力が伸びる
+const CAREER_RUNS = [100, 300, 1000, 3000, 10000, 30000];
+const CAREER_V = 0.02;
+
 // 敵の個性。形ごとに 1 つ
 const TRAITS = {
     regen: { name: '再生', desc: '毎ターン体力が少し戻る', v: 0.04 },

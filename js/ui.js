@@ -105,7 +105,10 @@ function bar(ratio, cls = '') {
 }
 const yen = (n) => `<span class="money">${icon('yen')}<b>${fmt(n)}</b></span>`;
 const rarTag = (rar) => `<b class="rar ${rar}">${rar}</b>`;
-const stars = (n) => `<span class="stars">${Array.from({ length: STAR_MAX }, (_, i) => `<i class="${i < n ? 'on' : ''}"></i>`).join('')}</span>`;
+// ごほうびの中身。品ごとに途中で改行しない
+const prizeText = (r, charm = false) => [`${fmt(r.yen)} 円`, `${esc(ITEM_BY_ID.whet.name)} ${r.whet} 個`, `${esc(ITEM_BY_ID.awk.name)} ${r.awk} 個`, ...(charm ? ['お守り'] : [])]
+    .map((t) => `<span class="nw">${t}</span>`).join('・');
+const stars = (n, max = STAR_MAX) => `<span class="stars">${Array.from({ length: max }, (_, i) => `<i class="${i < n ? 'on' : ''}"></i>`).join('')}</span>`;
 function itemChip(id, n, mine) {
     const it = ITEM_BY_ID[id];
     const lack = mine !== undefined && mine < n;
@@ -265,7 +268,7 @@ function resultPanel() {
             ${b.weapons.length ? `<div class="uses">${b.weapons.map((id) => `<span class="chip rare-hit">${weaponArt(id, 'sm')}<span>${esc(WEAPON_BY_ID[id].name)}</span>${rarTag(WEAPON_BY_ID[id].rar)}</span>`).join('')}</div>` : ''}
             ${(b.gear || []).length ? `<div class="uses">${b.gear.map(gearChip).join('')}</div>` : ''}
             <div class="uses">${got.map(([id, n]) => itemChip(id, n)).join('') || '<span class="muted">素材はなし</span>'}</div>
-            ${b.reward ? `<p class="good">${esc(b.reward.label)} ${fmt(b.reward.yen)} 円・${esc(ITEM_BY_ID.whet.name)} ${b.reward.whet} 個・${esc(ITEM_BY_ID.awk.name)} ${b.reward.awk} 個</p>` : ''}
+            ${b.reward ? `<p class="good"><span>${esc(b.reward.label)} ${prizeText(b.reward)}</span></p>` : ''}
             ${b.ups.length ? `<p class="good">レベル ${b.ups[b.ups.length - 1]} に上昇・素質 +${b.ups.length}</p>` : ''}
             ${b.offer ? `<p class="good">${esc(CLIENTS[b.offer.who])}の指名を果たした  依頼料 ${fmt(b.offer.yen)} 円</p>` : ''}
             ${b.newOffer ? `<p class="raid-note">${icon('flag')}<span>${esc(CLIENTS[b.newOffer.who])}から指名の依頼</span></p>` : ''}
@@ -298,6 +301,7 @@ function mapPin(x, y, act, id, el, label, cls) {
         <circle class="pin-pulse" r="7"/>
         <path class="pin-body" d="M0 0C-4-7-11-11-11-19a11 11 0 1 1 22 0C11-11 4-7 0 0z" fill="${EL_BY_ID[el] ? EL_BY_ID[el].color : '#3a2f5c'}"/>
         <circle class="pin-face" cy="-19" r="7.5"/><text class="pin-rank" y="-15.6">${esc(label.split(' ')[0])}</text>
+        ${cls.includes('wanted') ? '<g class="pin-wanted" transform="translate(-9 -29)"><circle r="5"/><path d="M0-2.6v2.8M0 2.2v.2"/></g>' : ''}
         ${cls.includes('done') ? '<g class="pin-done" transform="translate(9 -29)"><circle r="5"/><path d="M-2.4 0l1.6 1.6 3.2-3.2"/></g>' : ''}</g>`;
 }
 function cityMap(pw) {
@@ -305,7 +309,7 @@ function cityMap(pw) {
     const pins = GATES.map((g, i) => {
         const done = state.cleared[i];
         const t = done >= FLOORS ? 'done' : tone(pw, gateRec(i, done + 1));
-        return mapPin(MAP_POS[i][0], MAP_POS[i][1], 'gate', i, g.el, `${g.rank} ${g.name}`, `t-${t} ${openGate === i ? 'sel' : ''} ${i === next ? 'next' : ''}`);
+        return mapPin(MAP_POS[i][0], MAP_POS[i][1], 'gate', i, g.el, `${g.rank} ${g.name}`, `t-${t} ${openGate === i ? 'sel' : ''} ${i === next ? 'next' : ''} ${state.bounty && state.bounty.g === i ? 'wanted' : ''}`);
     });
     if (deepOpen()) pins.push(mapPin(DEEP_POS[0], DEEP_POS[1], 'gate', 'deep', 'dark', '深 深層', `t-${tone(pw, deepRec(state.deepMax + 1))} ${openGate === 'deep' ? 'sel' : ''}`));
     // 選んだピンは最後に描いて、ほかのピンの上に出す
@@ -337,19 +341,24 @@ function gateSheet(pw) {
         return `<div class="sheet" data-key="sheet-deep">
             <div class="sheet-head">${elMark('dark')}<b>深層</b><span class="gprog">${state.deepMax} 階まで</span></div>
             <div class="floors">${fl.map((f) => `<button class="floor t-${tone(pw, deepRec(f))}" data-act="deep" data-n="${f}"><b>${f}</b></button>`).join('')}</div>
-            <p class="reward-next">${icon('gift')}<span>${m} 階のごほうび ${fmt(r.yen)} 円・${esc(ITEM_BY_ID.whet.name)} ${r.whet} 個・${esc(ITEM_BY_ID.awk.name)} ${r.awk} 個・お守り</span></p>
+            <p class="reward-next">${icon('gift')}<span>${m} 階のごほうび ${prizeText(r, true)}</span></p>
             <p class="muted">深淵の底から、さらに下へ続く道。対策室もどこまで続くか知らず、下りた階は探索者の記録として残る。5 階ごとに主が出て、${DEEP_EVERY} 階ごとの節目を越えると対策室から報奨が出る。</p>
             ${warn ? `<div class="uses">${warn}</div>` : ''}
             <button class="btn primary go" data-act="deep" data-n="${n}">${icon('play')}<span>${n} 階へ出発</span><small class="rec t-${tone(pw, deepRec(n))}">目安 ${fmt(deepRec(n))}</small></button></div>`;
     }
     const i = openGate, g = GATES[i], done = state.cleared[i];
     const nf = Math.min(done + 1, FLOORS);
+    const bt = state.bounty && state.bounty.g === i ? state.bounty : null;
+    const hunt = (f) => bt && (bt.known ? f === bt.f : bountyRange(bt).includes(f));
+    const ms = masteryStar(i), runs = state.runs[i] || 0, M = MASTERY_EL[g.el];
     return `<div class="sheet" data-key="sheet${i}">
         <div class="sheet-head">${elMark(g.el)}<span class="grank">${g.rank}</span><b>${esc(g.name)}</b><span class="gprog">${done >= FLOORS ? '<span class="tag on">踏破</span>' : `${done}/${FLOORS} 階`}</span></div>
         <div class="floors">${Array.from({ length: FLOORS }, (_, k) => {
             const f = k + 1, ok = floorOpen(i, f);
-            return `<button class="floor t-${tone(pw, gateRec(i, f))} ${f <= done ? 'done' : ''} ${f === FLOORS ? 'bossf' : ''}" data-act="quest" data-g="${i}" data-f="${f}" ${ok ? '' : 'disabled'} aria-label="${f} 階"><b>${f === FLOORS ? '主' : f}</b>${f <= done ? icon('check') : ''}</button>`;
+            return `<button class="floor t-${tone(pw, gateRec(i, f))} ${f <= done ? 'done' : ''} ${f === FLOORS ? 'bossf' : ''} ${hunt(f) ? 'hunt' : ''}" data-act="quest" data-g="${i}" data-f="${f}" ${ok ? '' : 'disabled'} aria-label="${f} 階"><b>${f === FLOORS ? '主' : f}</b>${f <= done ? icon('check') : ''}</button>`;
         }).join('')}</div>
+        ${bt ? `<p class="reward-next wanted">${icon('flag')}<span>${esc(BOUNTIES[bt.id].name)}が ${bountyWhere(bt)}に潜んでいる</span></p>` : ''}
+        <p class="mastery">${stars(ms, MASTERY_RUNS.length)}<span>熟練 ${ms < MASTERY_RUNS.length ? `${fmt(runs)}/${fmt(MASTERY_RUNS[ms])} 周` : `${fmt(runs)} 周`}</span><b>${M.name} +${Math.round(M.v * ms * 100)}%</b></p>
         <div class="drops">${[0, 1, 2, 3].map((k) => `<button class="drop" data-act="item" data-id="${matId(i, k)}" aria-label="${esc(ITEM_BY_ID[matId(i, k)].name)}">${itemArt(matId(i, k), 'sm')}<b>×${fmt(have(matId(i, k)))}</b></button>`).join('')}</div>
         ${warn ? `<div class="uses">${warn}</div>` : ''}
         <button class="btn primary go ${firstSteps() ? 'hint' : ''}" data-act="quest" data-g="${i}" data-f="${nf}" ${floorOpen(i, nf) ? '' : 'disabled'}>${icon('play')}<span>${nf} 階へ出発</span><small class="rec t-${tone(pw, gateRec(i, nf))}">目安 ${fmt(gateRec(i, nf))}</small></button></div>`;
@@ -401,7 +410,7 @@ function arenaSheet(pw, warn) {
             return `<button class="floor t-${tone(pw, arenaRec(x))} ${n <= state.arena ? 'done' : ''} ${n === k ? 'cur' : ''}" data-act="arenak" data-id="${n}" ${arenaOpen(n) ? '' : 'disabled'} aria-label="${x.name}"><b>${n}</b>${n <= state.arena ? icon('check') : ''}</button>`;
         }).join('')}</div>
         <ol class="fighters">${A.fighters.map(([name, shape, el, trait], i) => `<li>${elMark(el, 'sm')}<b>${esc(name)}</b>${i === A.fighters.length - 1 ? '<span class="tag">王者</span>' : ''}<span class="tag trait">${TRAITS[trait].name}</span></li>`).join('')}</ol>
-        <p class="reward-next">${icon('gift')}<span>${k <= state.arena ? '優勝ずみ。勝ち抜くたびに円と魔石' : `初めての優勝で ${fmt(r.yen)} 円・${esc(ITEM_BY_ID.whet.name)} ${r.whet} 個・${esc(ITEM_BY_ID.awk.name)} ${r.awk} 個・お守り`}</span></p>
+        <p class="reward-next">${icon('gift')}<span>${k <= state.arena ? '優勝ずみ。勝ち抜くたびに円と魔石' : `初めての優勝で ${prizeText(r, true)}`}</span></p>
         <p class="muted">対策室の目が届かない廃競技場で、探索者くずれの組合が開く非公認の興行。ゲートで捕らえた名の知れた怪物が選手として檻から放たれ、観客が勝ち負けに賭ける。勝ち抜き戦の決まりで ${A.fighters.length} 体と続けて戦い、途中で体力は戻らない。${lock ? `ゲートを ${lock.open} か所越えると${lock.name}が開く。` : ''}</p>
         ${warn ? `<div class="uses">${warn}</div>` : ''}
         <button class="btn primary go" data-act="arena" data-id="${k}">${icon('play')}<span>${A.name}に出る</span><small class="rec t-${tone(pw, arenaRec(A))}">目安 ${fmt(arenaRec(A))}</small></button></div>`;
@@ -469,15 +478,16 @@ function renderAccount() {
 
 // ---------- ステータス ----------
 function renderStatus() {
-    return powerCard(calcStats()) + renderBoard() + renderRecords();
+    return powerCard(calcStats()) + renderRuns() + renderBoard() + renderRecords();
 }
 
 // ---------- 速報 ----------
 function renderRaid() {
     const now = Date.now();
     if (gatesCleared() < 1) return `<p class="empty">${icon('alert')}<br>ゲートを越えると、速報が届くようになります</p>`;
-    if (!state.raids.length) return `<p class="empty">${icon('alert')}<br>いまは速報はありません</p>`;
-    return state.raids.map((r) => {
+    const wanted = bountyCard(now);
+    if (!state.raids.length && !wanted) return `<p class="empty">${icon('alert')}<br>いまは速報はありません</p>`;
+    return wanted + state.raids.map((r) => {
         const R = RAIDS[r.el], hp = raidHp(r, now) / r.maxHp, rec = recPower(r.d) * 2;
         const fighting = battle && !battle.over && battle.q.kind === 'raid' && battle.q.rid === r.rid;
         const evac = evacuating(r, now);
@@ -489,6 +499,24 @@ function renderRaid() {
             <button class="btn primary go" data-act="raid" data-id="${r.rid}" ${fighting ? 'disabled' : ''}>${icon('play')}<span>${fighting ? '戦っています' : '挑む'}</span><small class="rec t-${tone(power(), rec)}">目安 ${fmt(rec)}</small></button></div>
         </article>`;
     }).join('');
+}
+
+// 賞金首の手配書。倒したあとは次が届くまでの時間
+const bountyWhere = (bt) => (bt.known ? `${bt.f} 階` : `${bountyRange(bt).join('・')} 階のどこか`);
+const bountyRec = (bt) => Math.round(recPower(bt.d) * BOUNTY_REC);
+function bountyCard(now) {
+    if (!bountyOpen()) return '';
+    const bt = state.bounty;
+    if (!bt) return `<article class="news wanted wait" data-key="bounty"><div class="news-body"><h3>${icon('flag')}次の手配書まで ${fmtDur(bountyLeftSec(now))}</h3>
+        <small class="muted">倒した賞金首 ${fmt(state.stats.bounties)} 体</small></div></article>`;
+    const B = BOUNTIES[bt.id], r = bountyReward(bt.d), rec = bountyRec(bt);
+    return `<article class="news wanted" data-key="bounty">
+        <div class="news-stage">${enemyArt(B.shape, B.el, '', true)}<span class="news-tag">${icon('flag')}手配書</span></div>
+        <div class="news-body"><h3>${elMark(B.el)}${esc(B.name)}</h3>
+            <small class="muted">${esc(B.crime)}・${TRAITS[B.trait].name}</small>
+            <dl class="statl"><dt>目撃</dt><dd>${esc(GATES[bt.g].name)} ${bountyWhere(bt)}</dd><dt>懸賞金</dt><dd>${prizeText(r, true)}</dd></dl>
+            <button class="btn primary go" data-act="bountygo">${icon(bt.known ? 'play' : 'map')}<span>${bt.known ? `${bt.f} 階へ出発` : 'マップで探す'}</span><small class="rec t-${tone(power(), rec)}">目安 ${fmt(rec)}</small></button>
+        </div></article>`;
 }
 
 // ---------- 編成 ----------
@@ -804,9 +832,21 @@ function renderGoals() {
         <button class="btn ghost wide" data-act="story">${icon('book')}<span>これまでの物語を読む</span></button>`;
 }
 
+// 周回の目標。場数と、属性ごとの熟練
+function renderRuns() {
+    const cs = careerStar(), n = state.stats.stages, ms = masteryVals();
+    const els = ELEMENTS.filter((e) => MASTERY_EL[e.id]).map((e) => {
+        const M = MASTERY_EL[e.id];
+        return `<span class="chip">${elMark(e.id)}${M.name} +${Math.round(ms[M.key] * 100)}%</span>`;
+    }).join('');
+    return `<h3 class="sub">周回</h3><div class="card runs">
+        <p class="mastery">${stars(cs, CAREER_RUNS.length)}<span>場数 ${cs < CAREER_RUNS.length ? `${fmt(n)}/${fmt(CAREER_RUNS[cs])} 周` : `${fmt(n)} 周`}</span><b>攻撃・体力 +${Math.round(CAREER_V * cs * 100)}%</b></p>
+        <div class="uses">${els}</div></div>`;
+}
+
 // 遊んだ記録
 const renderRecords = () => `<h3 class="sub">記録</h3><dl class="statl card">
-    <dt>倒した敵</dt><dd>${fmt(state.stats.kills)}</dd><dt>クリア</dt><dd>${fmt(state.stats.stages)}</dd><dt>レイド</dt><dd>${fmt(state.stats.raids)}</dd><dt>レア</dt><dd>${fmt(state.stats.rare)}</dd><dt>闘技場</dt><dd>${state.arena ? `${ARENA[state.arena - 1].name}で優勝` : 'まだ'}</dd><dt>宝物庫</dt><dd>${fmt(state.stats.vaults)} 回</dd><dt>遊んだ時間</dt><dd>${fmtDur(state.stats.playSec)}</dd></dl>`;
+    <dt>倒した敵</dt><dd>${fmt(state.stats.kills)}</dd><dt>クリア</dt><dd>${fmt(state.stats.stages)}</dd><dt>レイド</dt><dd>${fmt(state.stats.raids)}</dd><dt>レア</dt><dd>${fmt(state.stats.rare)}</dd><dt>闘技場</dt><dd>${state.arena ? `${ARENA[state.arena - 1].name}で優勝` : 'まだ'}</dd><dt>宝物庫</dt><dd>${fmt(state.stats.vaults)} 回</dd><dt>賞金首</dt><dd>${fmt(state.stats.bounties)} 体</dd><dt>遊んだ時間</dt><dd>${fmtDur(state.stats.playSec)}</dd></dl>`;
 
 // ---------- ホーム ----------
 // スマホのアプリ。色は本物のアプリのようにアプリごとに変える
@@ -826,7 +866,7 @@ const appIcon = (a, cls = '') => `<span class="app-ic ${cls}" style="--app:${a.c
 // アプリの右上に出す数。赤い点だけのときは -1
 function appBadge(id) {
     if (id === 'msg') return contacts().reduce((n, who) => n + chatBadge(who), 0) + state.offers.length;
-    if (id === 'news') return state.raids.length;
+    if (id === 'news') return state.raids.length + (state.bounty ? 1 : 0);
     if (id === 'status') return BOARD.some((n) => nodeCanTake(n.key)) ? -1 : 0;
     return 0;
 }
@@ -1174,6 +1214,10 @@ function drainEvents() {
             toast(`ニュース速報<br>${esc(RAIDS[ev.r.el].name)}がゲートからあふれ出した。緊急討伐の依頼が出ています`, 'rare');
             continue;
         }
+        if (ev.type === 'bounty') { const r = bountyReward(ev.bt.d); toast(`手配書が届いた<br>${esc(BOUNTIES[ev.bt.id].name)}・懸賞金 ${fmt(r.yen)} 円`, 'rare'); continue; }
+        if (ev.type === 'bountyTrace') { toast(`${esc(BOUNTIES[ev.bt.id].name)}の痕跡<br>${esc(GATES[ev.bt.g].name)} ${ev.bt.f} 階にいる`, 'good'); continue; }
+        if (ev.type === 'mastery') { const M = MASTERY_EL[GATES[ev.g].el]; toast(`${esc(GATES[ev.g].name)}の熟練 ${ev.star} 段目<br>${M.name} +${Math.round(M.v * 100)}%`, 'good'); continue; }
+        if (ev.type === 'career') { toast(`場数 ${ev.star} 段目<br>攻撃・体力 +${Math.round(CAREER_V * 100)}%`, 'good'); continue; }
         if (ev.type === 'lose') {
             const fee = ev.insured ? '治療費は保険でまかなわれた' : `治療費 ${fmt(ev.fee)} 円${ev.owe ? `・うちツケ ${fmt(ev.owe)} 円` : ''}`;
             toast(`救護班に運び出された<br>${fee}${ev.hurt ? '<br>けがで体力が下がっている' : ''}`, 'bad');
@@ -1230,6 +1274,13 @@ function onAct(btn) {
         case 'quest': startFrom({ kind: 'gate', g: Number(btn.dataset.g), f: Number(btn.dataset.f) }); break;
         case 'deep': startFrom({ kind: 'deep', n: Number(btn.dataset.n) }); break;
         case 'raid': startFrom({ kind: 'raid', rid: Number(id) }); break;
+        case 'bountygo': {
+            const bt = state.bounty;
+            if (!bt) break;
+            if (bt.known) { startFrom({ kind: 'gate', g: bt.g, f: bt.f }); break; }
+            openApp('map'); openGate = bt.g;
+            break;
+        }
         case 'exam': startFrom({ kind: 'exam', r: nextExam() }); break;
         case 'go': startFrom(state.sel); break;
         case 'expand': full = true; changed = false; break;
@@ -1404,6 +1455,7 @@ function tick() {
         }
     } else autoAt = now;
     if (expireOffers(now)) changed = true;
+    if (registered() && maybeBounty(now)) changed = true;
     // 物語などを開いている間は、メッセージを届けない
     if (registered() && !anyDialogOpen()) {
         const got = chatTick(now);

@@ -790,6 +790,22 @@ h3.sub { font-size: 13px; color: var(--muted); margin: 14px 0 6px; font-weight: 
 .news-body h3 { font-size: 16px; display: flex; gap: 6px; align-items: center; }
 .news-hp { display: flex; align-items: center; gap: 8px; }
 .news-hp b { min-width: 3.5em; text-align: right; }
+.news.wanted .news-stage { background: color-mix(in srgb, #c9a15a 22%, var(--stage)); }
+.news.wanted .news-tag { background: #8a5a1c; }
+.news.wanted .ic { flex: none; }
+.news.wanted.wait h3 .ic { width: 18px; height: 18px; color: #c08a3e; }
+.news.wanted .statl { grid-template-columns: auto 1fr; }
+.news.wanted .statl dd { text-align: left; }
+.reward-next.wanted .ic { color: var(--bad); }
+.sheet .floor.hunt { outline: 2px dashed var(--bad); outline-offset: 1px; }
+.mastery { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+.mastery { flex-wrap: wrap; }
+.mastery span { flex: 1; white-space: nowrap; }
+.mastery b { white-space: nowrap; }
+.nw { white-space: nowrap; }
+.card.runs { display: flex; flex-direction: column; gap: 8px; padding: 12px; }
+.pin-wanted circle { fill: var(--bad); stroke: #fff; stroke-width: 1.2; }
+.pin-wanted path { stroke: #fff; stroke-width: 1.6; stroke-linecap: round; }
 
 /* 図鑑 */
 .dex-top { display: flex; flex-direction: column; gap: 8px; padding: 14px; margin-bottom: 6px; border-radius: 16px; background: var(--panel); box-shadow: var(--shadow); }

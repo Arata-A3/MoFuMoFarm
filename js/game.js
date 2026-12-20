@@ -1,7 +1,7 @@
 // ゲームの中身: 状態・戦い・落とし物・レイド・武器の強化・保存
 'use strict';
 
-const APP_VERSION = '3.44';
+const APP_VERSION = '3.45';
 const SAVE_VERSION = 2;
 const AUTO_MS = 600;           // オートで 1 回動くまでの間
 const AUTO_CATCHUP = 6000;     // 裏に回っていた分をまとめて動かす上限の回数
@@ -36,6 +36,7 @@ function makeDefault() {
         armors: {}, armor: null, charms: {}, charm: null,
         board: {}, mpBonus: 0,
         cleared: GATES.map(() => 0), deepMax: 0, train: {}, arena: 0,
+        runs: GATES.map(() => 0), bounty: null, bountyNext: 0, bountyLast: -1, bountyKills: {},
         sel: { kind: 'gate', g: 0, f: 1 },
         raids: [], raidSeq: 0,
         offers: [], offerSeq: 0,
@@ -43,7 +44,7 @@ function makeDefault() {
         story: {},
         goals: {},
         chat: {},
-        stats: { kills: 0, stages: 0, raids: 0, rare: 0, sold: 0, vaults: 0, playSec: 0, started: Date.now() },
+        stats: { kills: 0, stages: 0, raids: 0, rare: 0, sold: 0, vaults: 0, bounties: 0, playSec: 0, started: Date.now() },
         settings: { theme: 'auto' },
         lastTick: Date.now(),
     };
@@ -268,6 +269,17 @@ function equipGear(kind, id) {
     return true;
 }
 
+// 周回の目標。段の数
+const runStar = (n, steps) => steps.filter((x) => n >= x).length;
+const masteryStar = (g) => runStar(state.runs[g] || 0, MASTERY_RUNS);
+const careerStar = () => runStar(state.stats.stages, CAREER_RUNS);
+// 熟練で伸びた分。属性ごとの力
+function masteryVals() {
+    const v = { atk: 0, hp: 0, def: 0, da: 0, crit: 0, charge: 0 };
+    GATES.forEach((g, i) => { const m = MASTERY_EL[g.el]; v[m.key] += m.v * masteryStar(i); });
+    return v;
+}
+
 // 主人公の強さ
 function calcStats() {
     const ws = gridWeapons();
@@ -282,17 +294,19 @@ function calcStats() {
     const main = winst(grid().main);
     const bv = boardVals();
     const arm = state.armor ? ARMOR_BY_ID[state.armor] : null;
-    const atk = Math.round((baseAtk(state.lv) + atkSum) * (1 + sk.atk + bv.atk));
-    const hp = Math.round((baseHp(state.lv) + hpSum) * (1 + sk.hp + bv.hp));
+    const ms = masteryVals(), car = CAREER_V * careerStar();
+    const mx = { atk: ms.atk + car, hp: ms.hp + car };
+    const atk = Math.round((baseAtk(state.lv) + atkSum) * (1 + sk.atk + bv.atk + mx.atk));
+    const hp = Math.round((baseHp(state.lv) + hpSum) * (1 + sk.hp + bv.hp + mx.hp));
     return {
-        el, atk, hp, sk, bv, atkSum, hpSum,
-        da: Math.min(0.75, BASE_DA + sk.da + bv.da),
+        el, atk, hp, sk, bv, mx, atkSum, hpSum,
+        da: Math.min(0.75, BASE_DA + sk.da + bv.da + ms.da),
         ta: Math.min(0.5, BASE_TA + sk.ta + bv.ta),
-        crit: Math.min(0.8, BASE_CRIT + sk.crit + bv.crit),
+        crit: Math.min(0.8, BASE_CRIT + sk.crit + bv.crit + ms.crit),
         ougi: sk.ougi + bv.ougi,
-        def: bv.def + armorDef(),
+        def: bv.def + armorDef() + ms.def,
         armorEl: arm ? arm.el : null,
-        charge: bv.charge + charmV('spirit'),
+        charge: bv.charge + charmV('spirit') + ms.charge,
         potions: potionSupply(state.hrank) + bv.potion,
         ougiName: main ? W_TYPES[WEAPON_BY_ID[main.id].type].ougi : '奥義',
     };
@@ -303,12 +317,12 @@ function powerParts() {
     const st = calcStats();
     const total = power(st);
     const without = (patch) => power({ ...st, ...patch });
-    const atkMul = 1 + st.sk.atk + st.bv.atk, hpMul = 1 + st.sk.hp + st.bv.hp;
+    const atkMul = 1 + st.sk.atk + st.bv.atk + st.mx.atk, hpMul = 1 + st.sk.hp + st.bv.hp + st.mx.hp;
     const baseP = total - without({ atk: Math.round(st.atkSum * atkMul), hp: Math.round(st.hpSum * hpMul) });
     const weaponP = total - without({ atk: Math.round(baseAtk(state.lv) * atkMul), hp: Math.round(baseHp(state.lv) * hpMul) });
     const base = { atk: baseAtk(state.lv) + st.atkSum, hp: baseHp(state.lv) + st.hpSum };
-    const skillP = total - without({ atk: Math.round(base.atk * (1 + st.bv.atk)), hp: Math.round(base.hp * (1 + st.bv.hp)), da: st.da - st.sk.da, ta: st.ta - st.sk.ta, crit: st.crit - st.sk.crit });
-    const boardP = total - without({ atk: Math.round(base.atk * (1 + st.sk.atk)), hp: Math.round(base.hp * (1 + st.sk.hp)), da: st.da - st.bv.da, ta: st.ta - st.bv.ta, crit: st.crit - st.bv.crit });
+    const skillP = total - without({ atk: Math.round(base.atk * (1 + st.bv.atk + st.mx.atk)), hp: Math.round(base.hp * (1 + st.bv.hp + st.mx.hp)), da: st.da - st.sk.da, ta: st.ta - st.sk.ta, crit: st.crit - st.sk.crit });
+    const boardP = total - without({ atk: Math.round(base.atk * (1 + st.sk.atk + st.mx.atk)), hp: Math.round(base.hp * (1 + st.sk.hp + st.mx.hp)), da: st.da - st.bv.da, ta: st.ta - st.bv.ta, crit: st.crit - st.bv.crit });
     return { total, base: baseP, weapon: weaponP, skill: skillP, board: boardP };
 }
 
@@ -449,7 +463,8 @@ function trainGate(el, d) {
 function questInfo(q) {
     if (q.kind === 'gate') {
         const gate = GATES[q.g];
-        return { name: `${gate.name} ${q.f} 階`, gate, d: gateD(q.g, q.f), boss: q.f === FLOORS, el: gate.el };
+        const bt = state.bounty && state.bounty.g === q.g && state.bounty.f === q.f ? state.bounty : null;
+        return { name: `${gate.name} ${q.f} 階`, gate, d: gateD(q.g, q.f), boss: q.f === FLOORS, el: gate.el, bounty: bt };
     }
     if (q.kind === 'deep') {
         const gate = GATES[(q.n - 1) % GATES.length];
@@ -500,6 +515,11 @@ function makeEnemy(info, wave) {
         const hp = Math.round(enemyHp(info.d) * ARENA_HP * (champ ? 2 : 1));
         const atk = Math.round(enemyAtk(info.d) * ARENA_ATK * (champ ? BOSS_ATK : 1));
         return { name, shape, el, hp, maxHp: hp, atk, ct: 0, ctMax: trait === 'swift' ? 2 : 3, boss: champ, trait, up: {} };
+    }
+    if (info.bounty && wave === (info.waves || WAVES) - 1) {
+        const B = BOUNTIES[info.bounty.id], d = info.bounty.d;
+        const hp = Math.round(enemyHp(d) * BOUNTY_HP);
+        return { name: B.name, shape: B.shape, el: B.el, hp, maxHp: hp, atk: Math.round(enemyAtk(d) * BOUNTY_ATK), ct: 0, ctMax: B.trait === 'swift' ? 2 : 3, boss: true, bounty: true, trait: B.trait, up: {} };
     }
     const boss = info.boss && wave === (info.waves || WAVES) - 1;
     const [name, shape] = boss ? info.bossE || info.gate.boss : pick(info.pool || info.gate.enemies);
@@ -794,7 +814,16 @@ function win() {
     b.weapons.forEach((id) => newWeapon(state, id));
     b.gear.forEach((g) => Object.assign(g, gainGear(g.kind, g.id, info.d)));
     b.ups = gainExp(b.exp);
+    const carBefore = careerStar();
     state.stats.stages++;
+    if (careerStar() > carBefore) events.push({ type: 'career', star: careerStar() });
+    // 熟練。深層はその階の怪物のゲートに数える
+    if (info.gate && !info.train && !info.arena && (q.kind === 'gate' || q.kind === 'deep')) {
+        const g = info.gate.index, before = masteryStar(g);
+        state.runs[g]++;
+        if (masteryStar(g) > before) events.push({ type: 'mastery', g, star: masteryStar(g) });
+    }
+    if (q.kind === 'gate') bountyAfterWin(b, info, q);
     state.stats.rare += b.rares.length + b.weapons.length + b.gear.length;
     // 進み
     if (q.kind === 'gate' && q.f > state.cleared[q.g]) {
@@ -868,6 +897,49 @@ function lose() {
     if (state.insured) logB('治療費は保険でまかなわれた');
     else logB(`治療費  ${fmtN(b.fee)} 円${b.owe ? `  うちツケ ${fmtN(b.owe)} 円` : ''}`, 'hurt');
     events.push({ type: 'lose', fee: b.fee, owe: b.owe, insured: state.insured, hurt: b.hurt });
+}
+
+// 賞金首
+const bountyOpen = () => gatesCleared() >= BOUNTY_OPEN;
+// 手配の階の幅。浅い階は 1 から 2 階、奥の階は 3 から 4 階
+const bountyRange = (bt) => (bt.f <= 2 ? [1, 2] : [3, 4]);
+const bountyLeftSec = (now = Date.now()) => Math.max(0, (state.bountyNext - now) / 1000);
+// 手配書が届く。前の賞金首を倒して時間がたつと次が届く
+function maybeBounty(now = Date.now()) {
+    if (state.bounty || !bountyOpen() || now < state.bountyNext) return null;
+    const gs = state.cleared.map((c, g) => (c >= FLOORS ? g : -1)).filter((g) => g >= 0);
+    const fresh = BOUNTIES.map((B, i) => i).filter((i) => !state.bountyKills[i]);
+    const id = fresh.length ? pick(fresh) : pick(BOUNTIES.map((B, i) => i).filter((i) => i !== state.bountyLast));
+    state.bounty = { id, g: pick(gs), f: rndInt(1, FLOORS - 1), d: Math.max(4, maxD()), known: false };
+    events.push({ type: 'bounty', bt: state.bounty });
+    return state.bounty;
+}
+// ゲートの階を越えたあと。賞金首を倒したか、手配の幅のほかの階なら痕跡を見つける
+function bountyAfterWin(b, info, q) {
+    const bt = state.bounty;
+    if (!bt || bt.g !== q.g) return;
+    if (info.bounty) {
+        const B = BOUNTIES[bt.id], r = bountyReward(bt.d);
+        state.bounty = null;
+        state.bountyLast = bt.id;
+        state.bountyNext = Date.now() + BOUNTY_WAIT * 1000;
+        state.bountyKills[bt.id] = (state.bountyKills[bt.id] || 0) + 1;
+        state.stats.bounties++;
+        b.reward = { ...r, label: `${B.name}の懸賞金` };
+        state.yen += r.yen;
+        addItem('whet', r.whet); addItem('awk', r.awk);
+        const c = { kind: 'charm', id: pick(CHARMS).id };
+        Object.assign(c, gainGear(c.kind, c.id, bt.d));
+        b.gear.push(c);
+        logB(`${B.name}の懸賞金  ${fmtN(r.yen)} 円`, 'win');
+        return;
+    }
+    const [lo, hi] = bountyRange(bt);
+    if (!bt.known && q.f >= lo && q.f <= hi) {
+        bt.known = true;
+        logB(`${BOUNTIES[bt.id].name}の痕跡  ${bt.f} 階にいる`, 'win');
+        events.push({ type: 'bountyTrace', bt });
+    }
 }
 
 // レイド
@@ -1357,6 +1429,13 @@ function mergeState(p) {
     if (Array.isArray(p.cleared)) s.cleared = GATES.map((g, i) => Math.min(FLOORS, Math.floor(num(p.cleared[i]))));
     s.deepMax = Math.floor(num(p.deepMax));
     s.arena = Math.min(ARENA.length, Math.floor(num(p.arena)));
+    if (Array.isArray(p.runs)) s.runs = GATES.map((g, i) => Math.max(0, Math.floor(num(p.runs[i]))));
+    const bt = obj(p.bounty);
+    if (BOUNTIES[bt.id] && Number.isInteger(bt.g) && GATES[bt.g] && s.cleared[bt.g] >= FLOORS && Number.isInteger(bt.f) && bt.f >= 1 && bt.f < FLOORS)
+        s.bounty = { id: bt.id, g: bt.g, f: bt.f, d: Math.max(1, Math.floor(num(bt.d, 4))), known: !!bt.known };
+    s.bountyNext = num(p.bountyNext);
+    if (BOUNTIES[p.bountyLast]) s.bountyLast = p.bountyLast;
+    Object.entries(obj(p.bountyKills)).forEach(([id, n]) => { if (BOUNTIES[id] && num(n) >= 1) s.bountyKills[id] = Math.floor(n); });
     s.train = {};
     Object.entries(obj(p.train)).forEach(([el, lv]) => { if (EL_BY_ID[el] && num(lv) >= 1) s.train[el] = Math.min(TRAIN_LVS.length, Math.floor(lv)); });
     const sel = obj(p.sel);
@@ -1402,7 +1481,7 @@ function mergeState(p) {
         else if (c.ex && CHAT[who].confess) s.chat[who].ex = 1;
     });
     const st = obj(p.stats);
-    ['kills', 'stages', 'raids', 'rare', 'sold', 'vaults', 'playSec'].forEach((k) => { s.stats[k] = num(st[k]); });
+    ['kills', 'stages', 'raids', 'rare', 'sold', 'vaults', 'bounties', 'playSec'].forEach((k) => { s.stats[k] = num(st[k]); });
     s.stats.started = num(st.started, s.stats.started);
     const set = obj(p.settings);
     if (['auto', 'light', 'dark'].includes(set.theme)) s.settings.theme = set.theme;

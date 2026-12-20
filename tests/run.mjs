@@ -845,6 +845,61 @@ test('特別な場所: 闘技場は名前つきの選手と続けて戦い、初
     `);
 });
 
+test('賞金首: 手配書が届き、痕跡で階が分かり、倒すと懸賞金と次までの待ち', async () => {
+    await open();
+    await run(`
+        ${STRONG}
+        for (let i = 0; i < BOUNTY_OPEN - 1; i++) state.cleared[i] = FLOORS;
+        ok(!maybeBounty(), 'まだ届かない');
+        state.cleared[BOUNTY_OPEN - 1] = FLOORS;
+        const bt = maybeBounty(); drainEvents();
+        ok(bt && state.cleared[bt.g] >= FLOORS && bt.f >= 1 && bt.f < FLOORS && !bt.known, '越えたゲートの 1 から 4 階に出る');
+        openApp('news');
+        ok(document.querySelector('.news.wanted h3').textContent.includes(BOUNTIES[bt.id].name), '速報に手配書');
+        eq(appBadge('news'), 1, 'バッジ');
+        document.querySelector('[data-act=bountygo]').click();
+        eq(app, 'map', 'マップで探す'); eq(openGate, bt.g, 'そのゲートを開く');
+        ok(document.querySelectorAll('.sheet .floor.hunt').length === 2, '手配の 2 つの階に印');
+        const other = bountyRange(bt).find((f) => f !== bt.f);
+        startQuest({ kind: 'gate', g: bt.g, f: other }); battle.php = battle.pmax = 1e15; battle.st.atk = 1e12;
+        ok(!battle.info.bounty, 'ほかの階にはいない');
+        { ${winOnce} }
+        ok(state.bounty.known, '痕跡で階が分かる'); closeBattle();
+        renderAll(); eq(document.querySelectorAll('.sheet .floor.hunt').length, 1, '印は 1 つ');
+        startQuest({ kind: 'gate', g: bt.g, f: bt.f }); battle.php = battle.pmax = 1e15; battle.st.atk = 1e12;
+        let seen = false;
+        for (let i = 0; i < 20 && !battle.over; i++) { if (battle.enemy.bounty) seen = true; battle.enemy.hp = 1; act('attack'); }
+        ok(seen, '最後に賞金首が出る');
+        ok(battle.over === 'win' && battle.reward && battle.gear.some((g) => g.kind === 'charm'), '懸賞金とお守り');
+        ok(!state.bounty && state.bountyNext > Date.now() + 7000e3, '次までは 2 時間');
+        eq(state.stats.bounties, 1, '記録'); closeBattle();
+        ok(!maybeBounty(), 'すぐには来ない');
+        state.bountyNext = Date.now() - 1; ok(maybeBounty() && state.bounty.id !== bt.id, 'まだ倒していないものから届く');
+        const m = mergeState(JSON.parse(JSON.stringify(state)));
+        eq(m.bounty.id, state.bounty.id, '手配書は保存される'); eq(m.stats.bounties, 1, '記録も保存');
+    `);
+});
+
+test('周回: ゲートの熟練と場数で、属性ごとの力と攻撃・体力が伸びる', async () => {
+    await open();
+    await run(`
+        ${STRONG}
+        const g = GATES.findIndex((x) => x.el === 'fire');
+        const a0 = calcStats().atk, c0 = calcStats().crit;
+        state.runs[g] = MASTERY_RUNS[1] - 1; state.cleared[g] = FLOORS;
+        startQuest({ kind: 'gate', g, f: 1 }); battle.php = battle.pmax = 1e15; battle.st.atk = 1e12;
+        { ${winOnce} }
+        closeBattle();
+        eq(masteryStar(g), 2, '周回で段が上がる');
+        ok(calcStats().atk > a0, '火のゲートは攻撃が伸びる'); eq(calcStats().crit, c0, 'ほかは変わらない');
+        const a1 = calcStats().atk;
+        state.stats.stages = CAREER_RUNS[0]; ok(calcStats().atk > a1 && careerStar() === 1, '場数で伸びる');
+        openApp('status'); ok(document.querySelector('.card.runs').textContent.includes('場数'), 'ステータスに出る');
+        openApp('map'); openGate = g; renderAll(); ok(document.querySelector('.sheet .mastery').textContent.includes('熟練'), 'ゲートに熟練');
+        eq(mergeState(JSON.parse(JSON.stringify(state))).runs[g], MASTERY_RUNS[1], '保存される');
+    `);
+});
+
 test('装備: 防具とお守りを拾い、付けて、効く', async () => {
     await open();
     await run(`
@@ -1061,6 +1116,15 @@ if (process.env.SHOTS) {
         await run(`closeBattle?.(); openApp('home');`); await sleep(3000); await step('home2');
         await run(`openApp('msg');`); await step('msg');
         await run(`openApp('news');`); await step('news');
+    });
+    test('撮影 賞金首', async () => {
+        await open();
+        await run(FILL + `for (let i = 0; i < 6; i++) state.cleared[i] = FLOORS; state.runs[3] = 42; state.stats.stages = 420; maybeBounty(); state.bounty.g = 3; state.bounty.f = 2; drainEvents(); openApp('news');`);
+        await sleep(200); await shot('bounty-news');
+        await run(`openApp('map'); openGate = 3; renderAll();`); await sleep(200); await shot('bounty-map');
+        await run(`openApp('status');`); await sleep(200); await shot('bounty-status');
+        await run(`state.bounty.known = true; startFrom({ kind: 'gate', g: 3, f: 2 }); battle.php = battle.pmax = 1e15; battle.st.atk = 1e12; for (let i = 0; i < 20 && !battle.over; i++) { battle.enemy.hp = 1; act('attack'); } full = true; renderAll();`); await sleep(300); await shot('bounty-result');
+        await run(`closeBattle(); full = false; openApp('news');`); await sleep(200); await shot('bounty-wait');
     });
     test('撮影', async () => {
         for (const [w, h, tag] of [[390, 844, 'phone'], [320, 640, 'small'], [1366, 768, 'pc'], [844, 390, 'land']]) {
