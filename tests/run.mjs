@@ -817,6 +817,9 @@ test('特別な場所: 宝物庫は鍵を使うと敵なしですぐ開き、選
         eq(mergeState(JSON.parse(JSON.stringify(state))).stats.vaults, 2, '開けた回数は残る');
         state.towerMax = 12; state.arena = 2; ok(goalReady(GOAL_BY_ID.tower10) && goalReady(GOAL_BY_ID.arena2) && !goalReady(GOAL_BY_ID.arena3), '塔と闘技場の依頼');
         GOALS.forEach((g) => { ok(CHAT[g.who].thanks[g.type] && GOAL_SAY[g.type] && GOAL_REPORT[g.type], g.type + ' の文がある'); });
+        state.cleared = GATES.map(() => 0); state.goals = {}; state.deepMax = 0; state.towerMax = 0; state.arena = 0;
+        new Set(GOALS.map((g) => g.who)).forEach((who) => { const g = nextGoalFor(who); ok(!g || goalOpen(g), who + ' が開いていない場所の依頼を頼む'); });
+        ok(nextGoalFor('kuga') === null || !['deep', 'tower'].includes(nextGoalFor('kuga').type), '塔と深層は開く前に頼まない');
         const keep = { ...KEY_DROP }; KEY_DROP.quest = 1;
         startQuest({ kind: 'gate', g: 0, f: 1 });
         ${winOnce}
@@ -1125,9 +1128,50 @@ if (process.env.SIM) {
     });
 }
 
+// ---------- 試算 ----------
+// 名前を指定したときだけ動く。同じ装備の強さを目安の何倍かにして、オートで何度も戦わせ、勝った割合を出す
+test('試算: 同じ深さのふつうの階と比べた強さ', async () => {
+    await open();
+    const out = await run(`
+        ${STRONG}
+        const orig = calcStats; let K = 1;
+        calcStats = function () { const s = orig(); return { ...s, el: 'none', atk: s.atk * K, hp: s.hp * K }; };
+        const base = power(orig());
+        const rate = (q, pw, n) => {
+            K = pw / base; let win = 0;
+            for (let t = 0; t < n; t++) {
+                state.cleared = GATES.map(() => FLOORS); state.towerMax = 999; state.arena = ARENA.length; state.deepMax = 999; state.hurtAt = 0; battle = null;
+                if (!startQuest(q)) return -1;
+                let g = 0; while (battle && !battle.over && g++ < 3000) autoStep();
+                if (battle && battle.over === 'win') win++;
+            }
+            return win / n;
+        };
+        // 勝つ割合が半分になる戦力を探す
+        const need = (q, rec) => { let lo = rec * 0.01, hi = rec * 4; for (let i = 0; i < 12; i++) { const m = Math.sqrt(lo * hi); if (rate(q, m, 24) >= 0.5) hi = m; else lo = m; } return Math.sqrt(lo * hi); };
+        const ref = (d) => { let best = null; for (let g = 0; g < GATES.length; g++) for (let f = 1; f < FLOORS; f++) if (!best || Math.abs(gateD(g, f) - d) < Math.abs(gateD(best.g, best.f) - d)) best = { kind: 'gate', g, f }; return best; };
+        const list = [
+            ['ゲート 3 の主', { kind: 'gate', g: 2, f: 5 }, gateD(2, 5), gateRec(2, 5)],
+            ['ゲート 6 の主', { kind: 'gate', g: 5, f: 5 }, gateD(5, 5), gateRec(5, 5)],
+            ['ゲート 10 の主', { kind: 'gate', g: 9, f: 5 }, gateD(9, 5), gateRec(9, 5)],
+            ...[1, 3, 5].map((lv) => ['修行場 ' + TRAIN_LVS[lv - 1].name, { kind: 'train', el: 'fire', lv }, TRAIN_LVS[lv - 1].d, trainRec(TRAIN_LVS[lv - 1])]),
+            ...[11, 20, 30, 40, 50].map((n) => ['塔 ' + n + ' 階', { kind: 'tower', n }, towerD(n), towerRec(n)]),
+            ...ARENA.map((A, i) => ['闘技場 ' + A.name, { kind: 'arena', k: i + 1 }, A.d, arenaRec(A)]),
+        ];
+        const rows = ['名前: 要る戦力 / 同じ深さのふつうの階 / 倍率 / 今の目安の倍率'];
+        for (const [name, q, d, rec] of list) {
+            const a = need(q, rec), r = ref(d), b = need(r, recPower(gateD(r.g, r.f)));
+            rows.push(name + ': ' + Math.round(a) + ' / ' + Math.round(b) + ' / ' + (a / b).toFixed(2) + ' / ' + (rec / recPower(d)).toFixed(2));
+        }
+        calcStats = orig; battle = null;
+        return rows.join(' || ');
+    `);
+    console.log(out.split(' || ').join(String.fromCharCode(10)));
+});
+
 // ---------- 実行 ----------
 let pass = 0, fail = 0;
-const selected = tests.filter(t => !filters.length || filters.some(f => t.name.includes(f)));
+const selected = tests.filter(t => (!filters.length && !t.name.startsWith('試算')) || filters.some(f => t.name.includes(f)));
 for (const t of selected) {
     pageErrors.length = 0;
     const t0 = Date.now();

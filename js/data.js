@@ -152,7 +152,10 @@ const ARENA_HP = 2;    // 選手の体力。ふつうの敵の何倍か
 const ARENA_ATK = 1.2;
 const ARENA_YEN = 3;   // 勝ち抜いたときの円と経験の倍率
 const ARENA_CHARM = 0.15;
-const ARENA_REC = 1.6;  // 目安の戦力。ふつうの階の何倍か。選手 4 人と続けて戦い、体力が戻らない分
+// 目安の戦力。同じ深さのふつうの階の何倍か。オートで戦わせた試算に合わせた
+const ARENA_REC = 2.6;  // 闘技場。選手 4 人と続けて戦い、体力が戻らない
+const BOSS_REC = 2.3;   // 主の出る階。ゲートと深層の主の階、修行場、塔の節目
+const TOWER_REC = 0.6;  // 塔のふつうの階。敵は 1 体だけ
 const arenaReward = (k) => ({ yen: stageYen(ARENA[k - 1].d) * 20, whet: k + 1, awk: k + 1 });
 
 // 敵の個性。形ごとに 1 つ

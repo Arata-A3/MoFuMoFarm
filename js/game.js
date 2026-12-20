@@ -1,7 +1,7 @@
 // ゲームの中身: 状態・戦い・落とし物・レイド・武器の強化・保存
 'use strict';
 
-const APP_VERSION = '3.39';
+const APP_VERSION = '3.40';
 const SAVE_VERSION = 2;
 const AUTO_MS = 600;           // オートで 1 回動くまでの間
 const AUTO_CATCHUP = 6000;     // 裏に回っていた分をまとめて動かす上限の回数
@@ -1069,6 +1069,16 @@ function goalValue(g) {
     }
 }
 const goalReady = (g) => !state.goals[g.id] && goalValue(g) >= g.n;
+// 依頼の場所が開いているか。開く前の場所の依頼は頼まない
+function goalOpen(g) {
+    switch (g.type) {
+        case 'deep': return deepOpen();
+        case 'tower': return towerOpen();
+        case 'arena': return arenaOpen(g.n);
+        case 'vault': return vaultOpen();
+        default: return true;
+    }
+}
 const readyGoals = () => GOALS.filter(goalReady);
 function claimGoal(id, reward) {
     const g = GOAL_BY_ID[id];
@@ -1174,6 +1184,7 @@ function nextGoalFor(who) {
     for (const g of GOALS) {
         if (g.who !== who || state.goals[g.id] || seen.has(g.type)) continue;
         seen.add(g.type);
+        if (!goalOpen(g)) continue;
         const r = Math.min(1, goalValue(g) / g.n);
         if (r > bestR) { best = g; bestR = r; }
     }

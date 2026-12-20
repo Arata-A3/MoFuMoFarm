@@ -110,6 +110,10 @@ const pct = (v) => `${Math.round(v * 1000) / 10}%`;
 // 目安の戦力
 const recPower = (d) => Math.round(enemyHp(d) * 0.9 + enemyAtk(d) * 2);
 const arenaRec = (A) => Math.round(recPower(A.d) * ARENA_REC);
+const gateRec = (g, f) => Math.round(recPower(gateD(g, f)) * (f === FLOORS ? BOSS_REC : 1));
+const deepRec = (n) => Math.round(recPower(deepD(n)) * (n % 5 === 0 ? BOSS_REC : 1));
+const trainRec = (L) => Math.round(recPower(L.d) * BOSS_REC);
+const towerRec = (n) => Math.round(recPower(towerD(n)) * (n % TOWER_EVERY === 0 ? BOSS_REC : TOWER_REC));
 // 目安と比べた手ごたえ
 const tone = (pw, rec) => (pw >= rec ? 'ok' : pw >= rec * 0.75 ? 'near' : 'hard');
 
@@ -295,10 +299,10 @@ function cityMap(pw) {
     const next = suggestGate();
     const pins = GATES.map((g, i) => {
         const done = state.cleared[i];
-        const t = done >= FLOORS ? 'done' : tone(pw, recPower(gateD(i, done + 1)));
+        const t = done >= FLOORS ? 'done' : tone(pw, gateRec(i, done + 1));
         return mapPin(MAP_POS[i][0], MAP_POS[i][1], 'gate', i, g.el, `${g.rank} ${g.name}`, `t-${t} ${openGate === i ? 'sel' : ''} ${i === next ? 'next' : ''}`);
     });
-    if (deepOpen()) pins.push(mapPin(DEEP_POS[0], DEEP_POS[1], 'gate', 'deep', 'dark', '深 深層', `t-${tone(pw, recPower(deepD(state.deepMax + 1)))} ${openGate === 'deep' ? 'sel' : ''}`));
+    if (deepOpen()) pins.push(mapPin(DEEP_POS[0], DEEP_POS[1], 'gate', 'deep', 'dark', '深 深層', `t-${tone(pw, deepRec(state.deepMax + 1))} ${openGate === 'deep' ? 'sel' : ''}`));
     // 選んだピンは最後に描いて、ほかのピンの上に出す
     const selIdx = openGate === 'deep' ? pins.length - 1 : openGate;
     if (selIdx !== null && pins[selIdx]) pins.push(pins.splice(selIdx, 1)[0]);
@@ -327,21 +331,21 @@ function gateSheet(pw) {
         const fl = [Math.max(1, n - 1), n].filter((v, i, a) => a.indexOf(v) === i);
         return `<div class="sheet" data-key="sheet-deep">
             <div class="sheet-head">${elMark('dark')}<b>深層</b><span class="gprog">${state.deepMax} 階まで</span></div>
-            <div class="floors">${fl.map((f) => `<button class="floor t-${tone(pw, recPower(deepD(f)))}" data-act="deep" data-n="${f}"><b>${f}</b></button>`).join('')}</div>
+            <div class="floors">${fl.map((f) => `<button class="floor t-${tone(pw, deepRec(f))}" data-act="deep" data-n="${f}"><b>${f}</b></button>`).join('')}</div>
             ${warn ? `<div class="uses">${warn}</div>` : ''}
-            <button class="btn primary go" data-act="deep" data-n="${n}">${icon('play')}<span>${n} 階へ出発</span><small class="rec">目安 ${fmt(recPower(deepD(n)))}</small></button></div>`;
+            <button class="btn primary go" data-act="deep" data-n="${n}">${icon('play')}<span>${n} 階へ出発</span><small class="rec t-${tone(pw, deepRec(n))}">目安 ${fmt(deepRec(n))}</small></button></div>`;
     }
     const i = openGate, g = GATES[i], done = state.cleared[i];
-    const nf = Math.min(done + 1, FLOORS), d = gateD(i, nf);
+    const nf = Math.min(done + 1, FLOORS);
     return `<div class="sheet" data-key="sheet${i}">
         <div class="sheet-head">${elMark(g.el)}<span class="grank">${g.rank}</span><b>${esc(g.name)}</b><span class="gprog">${done >= FLOORS ? '<span class="tag on">踏破</span>' : `${done}/${FLOORS} 階`}</span></div>
         <div class="floors">${Array.from({ length: FLOORS }, (_, k) => {
             const f = k + 1, ok = floorOpen(i, f);
-            return `<button class="floor t-${tone(pw, recPower(gateD(i, f)))} ${f <= done ? 'done' : ''} ${f === FLOORS ? 'bossf' : ''}" data-act="quest" data-g="${i}" data-f="${f}" ${ok ? '' : 'disabled'} aria-label="${f} 階"><b>${f === FLOORS ? '主' : f}</b>${f <= done ? icon('check') : ''}</button>`;
+            return `<button class="floor t-${tone(pw, gateRec(i, f))} ${f <= done ? 'done' : ''} ${f === FLOORS ? 'bossf' : ''}" data-act="quest" data-g="${i}" data-f="${f}" ${ok ? '' : 'disabled'} aria-label="${f} 階"><b>${f === FLOORS ? '主' : f}</b>${f <= done ? icon('check') : ''}</button>`;
         }).join('')}</div>
         <div class="drops">${[0, 1, 2, 3].map((k) => `<span class="drop">${itemArt(matId(i, k), 'sm')}<b>${fmt(have(matId(i, k)))}</b></span>`).join('')}</div>
         ${warn ? `<div class="uses">${warn}</div>` : ''}
-        <button class="btn primary go" data-act="quest" data-g="${i}" data-f="${nf}" ${floorOpen(i, nf) ? '' : 'disabled'}>${icon('play')}<span>${nf} 階へ出発</span><small class="rec t-${tone(pw, recPower(d))}">目安 ${fmt(recPower(d))}</small></button></div>`;
+        <button class="btn primary go" data-act="quest" data-g="${i}" data-f="${nf}" ${floorOpen(i, nf) ? '' : 'disabled'}>${icon('play')}<span>${nf} 階へ出発</span><small class="rec t-${tone(pw, gateRec(i, nf))}">目安 ${fmt(gateRec(i, nf))}</small></button></div>`;
 }
 // 属性の修行場のカード。属性を選んで、段を選ぶ
 function trainSheet(pw, warn) {
@@ -356,12 +360,12 @@ function trainSheet(pw, warn) {
         <div class="el-picks">${ELEMENTS.map((e) => `<button class="el-pick ${e.id === el ? 'sel' : ''}" data-act="trainel" data-id="${e.id}" aria-label="${e.name}">${elMark(e.id)}</button>`).join('')}</div>
         <div class="floors">${TRAIN_LVS.map((x, k) => {
             const lv = k + 1, ok = trainOpen(lv);
-            return `<button class="floor t-${tone(pw, recPower(x.d))} ${lv <= done ? 'done' : ''}" data-act="train" data-el="${el}" data-lv="${lv}" ${ok ? '' : 'disabled'} aria-label="${x.name}"><b>${lv}</b>${lv <= done ? icon('check') : ''}</button>`;
+            return `<button class="floor t-${tone(pw, trainRec(x))} ${lv <= done ? 'done' : ''}" data-act="train" data-el="${el}" data-lv="${lv}" ${ok ? '' : 'disabled'} aria-label="${x.name}"><b>${lv}</b>${lv <= done ? icon('check') : ''}</button>`;
         }).join('')}</div>
         <div class="drops">${armors.map((a) => `<span class="drop">${armorArt(a.id, 'sm')}<b>${esc(a.name)}</b></span>`).join('')}${tW ? `<span class="drop">${weaponArt(tW.id, state.dex[tW.id] ? 'sm' : 'sm shadow')}<b>${state.dex[tW.id] ? esc(tW.name) : '三段から'}</b></span>` : ''}</div>
         <p class="muted">${EL_BY_ID[el].name}の敵だけが出て、最後に番人が待つ。${lock ? `ゲートを ${lock.open} か所越えると${lock.name}が開く。` : ''}</p>
         ${warn ? `<div class="uses">${warn}</div>` : ''}
-        <button class="btn primary go" data-act="train" data-el="${el}" data-lv="${nl}">${icon('play')}<span>${L.name}へ出発</span><small class="rec t-${tone(pw, recPower(L.d))}">目安 ${fmt(recPower(L.d))}</small></button></div>`;
+        <button class="btn primary go" data-act="train" data-el="${el}" data-lv="${nl}">${icon('play')}<span>${L.name}へ出発</span><small class="rec t-${tone(pw, trainRec(L))}">目安 ${fmt(trainRec(L))}</small></button></div>`;
 }
 // 試練の塔のカード。前の階と次の階、次の節目のごほうび
 function towerSheet(pw, warn) {
@@ -371,11 +375,11 @@ function towerSheet(pw, warn) {
     const g = GATES[towerGate(n)];
     return `<div class="sheet" data-key="sheet-tower">
         <div class="sheet-head">${icon('flag')}<b>試練の塔</b><span class="gprog">${state.towerMax} 階まで</span></div>
-        <div class="floors">${fl.map((f) => `<button class="floor t-${tone(pw, recPower(towerD(f)))} ${f % TOWER_EVERY === 0 ? 'bossf' : ''}" data-act="tower" data-n="${f}"><b>${f}</b></button>`).join('')}</div>
+        <div class="floors">${fl.map((f) => `<button class="floor t-${tone(pw, towerRec(f))} ${f % TOWER_EVERY === 0 ? 'bossf' : ''}" data-act="tower" data-n="${f}"><b>${f}</b></button>`).join('')}</div>
         <p class="tower-next">${icon('gift')}<span>${m} 階のごほうび ${fmt(r.yen)} 円・${esc(ITEM_BY_ID.whet.name)} ${r.whet}・${esc(ITEM_BY_ID.awk.name)} ${r.awk}・お守り</span></p>
         <p class="muted">1 階に敵は 1 体。階ごとに出てくるゲートが変わり、${TOWER_EVERY} 階ごとに主が出る。${n} 階は${elMark(g.el, 'sm')}${esc(g.name)}の敵。</p>
         ${warn ? `<div class="uses">${warn}</div>` : ''}
-        <button class="btn primary go" data-act="tower" data-n="${n}">${icon('play')}<span>${n} 階へ出発</span><small class="rec t-${tone(pw, recPower(towerD(n)))}">目安 ${fmt(recPower(towerD(n)))}</small></button></div>`;
+        <button class="btn primary go" data-act="tower" data-n="${n}">${icon('play')}<span>${n} 階へ出発</span><small class="rec t-${tone(pw, towerRec(n))}">目安 ${fmt(towerRec(n))}</small></button></div>`;
 }
 // 宝物庫のカード。ゲートを選び、鍵の数と出るものを見る
 let vaultG = null, vaultLast = null; // 選んでいるゲートと、最後に開けた中身
