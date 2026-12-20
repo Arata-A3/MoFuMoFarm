@@ -1206,6 +1206,21 @@ if (process.env.SIM) {
 
 // ---------- 試算 ----------
 // 名前を指定したときだけ動く。同じ装備の強さを目安の何倍かにして、オートで何度も戦わせ、勝った割合を出す
+test('試算 周回の伸び', async () => {
+    await open();
+    const out = await run(`
+        ${STRONG}
+        const p0 = power();
+        const rows = [];
+        for (const [runs, stages] of [[10, 100], [30, 300], [100, 1000], [300, 3000], [1000, 30000]]) {
+            state.runs = GATES.map(() => runs); state.stats.stages = stages;
+            rows.push('各ゲート ' + runs + ' 周・場数 ' + stages + ': 戦力 x' + (power() / p0).toFixed(3));
+        }
+        return rows.join(' || ');
+    `);
+    console.log(out.split(' || ').join(String.fromCharCode(10)));
+});
+
 test('試算: 同じ深さのふつうの階と比べた強さ', async () => {
     await open();
     const out = await run(`
@@ -1216,7 +1231,7 @@ test('試算: 同じ深さのふつうの階と比べた強さ', async () => {
         const rate = (q, pw, n) => {
             K = pw / base; let win = 0;
             for (let t = 0; t < n; t++) {
-                state.cleared = GATES.map(() => FLOORS); state.arena = ARENA.length; state.deepMax = 999; state.hurtAt = 0; battle = null;
+                state.cleared = GATES.map(() => FLOORS); state.arena = ARENA.length; state.deepMax = 999; state.hurtAt = 0; battle = null; state.bounty = q.bt ? { ...q.bt } : null;
                 if (!startQuest(q)) return -1;
                 let g = 0; while (battle && !battle.over && g++ < 3000) autoStep();
                 if (battle && battle.over === 'win') win++;
@@ -1232,6 +1247,8 @@ test('試算: 同じ深さのふつうの階と比べた強さ', async () => {
             ['ゲート 10 の主', { kind: 'gate', g: 9, f: 5 }, gateD(9, 5), gateRec(9, 5)],
             ...[1, 3, 5].map((lv) => ['修行場 ' + TRAIN_LVS[lv - 1].name, { kind: 'train', el: 'fire', lv }, TRAIN_LVS[lv - 1].d, trainRec(TRAIN_LVS[lv - 1])]),
             ...ARENA.map((A, i) => ['闘技場 ' + A.name, { kind: 'arena', k: i + 1 }, A.d, arenaRec(A)]),
+            ...[4, 7, 10].flatMap((g) => BOUNTIES.map((B, id) => [g, id])).map(([g, id]) => { const bt = { id, g: 0, f: 1, d: gateD(g, 5), known: true };
+                return ['賞金首 ' + BOUNTIES[id].name + ' ゲート ' + (g + 1) + ' の主の深さ', { kind: 'gate', g: 0, f: 1, bt }, bt.d, bountyRec(bt)]; }),
         ];
         const rows = ['名前: 要る戦力 / 同じ深さのふつうの階 / 倍率 / 今の目安の倍率'];
         for (const [name, q, d, rec] of list) {

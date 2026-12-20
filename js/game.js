@@ -1,7 +1,7 @@
 // ゲームの中身: 状態・戦い・落とし物・レイド・武器の強化・保存
 'use strict';
 
-const APP_VERSION = '3.45';
+const APP_VERSION = '3.46';
 const SAVE_VERSION = 2;
 const AUTO_MS = 600;           // オートで 1 回動くまでの間
 const AUTO_CATCHUP = 6000;     // 裏に回っていた分をまとめて動かす上限の回数
@@ -518,7 +518,7 @@ function makeEnemy(info, wave) {
     }
     if (info.bounty && wave === (info.waves || WAVES) - 1) {
         const B = BOUNTIES[info.bounty.id], d = info.bounty.d;
-        const hp = Math.round(enemyHp(d) * BOUNTY_HP);
+        const hp = Math.round(enemyHp(d) * BOUNTY_HP * (BOUNTY_TRAIT_HP[B.trait] || 1.15));
         return { name: B.name, shape: B.shape, el: B.el, hp, maxHp: hp, atk: Math.round(enemyAtk(d) * BOUNTY_ATK), ct: 0, ctMax: B.trait === 'swift' ? 2 : 3, boss: true, bounty: true, trait: B.trait, up: {} };
     }
     const boss = info.boss && wave === (info.waves || WAVES) - 1;

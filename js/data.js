@@ -173,7 +173,9 @@ const BOUNTY_OPEN = 4;          // 手配書が届き始める、越えたゲー
 const BOUNTY_WAIT = 2 * 3600;   // 倒してから次の手配書までの秒
 const BOUNTY_HP = 5;            // ふつうの敵の何倍か
 const BOUNTY_ATK = 1.6;
-const BOUNTY_REC = 2.6;
+// 個性ごとの体力の倍率。どの賞金首も同じくらいの手応えになるよう、オートで戦わせた試算に合わせた
+const BOUNTY_TRAIT_HP = { harden: 1.6, bind: 1.3, regen: 0.8, burn: 0.95 };
+const BOUNTY_REC = 2.5;
 const bountyReward = (d) => ({ yen: stageYen(d) * 15, whet: 2 + Math.floor(d / 30), awk: 2 + Math.floor(d / 30) });
 
 // ---------- 周回の目標 ----------
