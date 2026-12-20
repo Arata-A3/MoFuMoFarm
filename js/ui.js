@@ -119,7 +119,7 @@ const skillText = (s) => `${SKILL_KINDS[s.kind].name} ${SKILL_KINDS[s.kind].labe
 const pct = (v) => `${Math.round(v * 1000) / 10}%`;
 // 目安の戦力
 const recPower = (d) => Math.round(enemyHp(d) * 0.9 + enemyAtk(d) * 2);
-const arenaRec = (A) => Math.round(recPower(A.d) * ARENA_REC);
+const arenaRec = (A) => Math.round(recPower(A.d) * (A.rec || ARENA_REC));
 const gateRec = (g, f) => Math.round(recPower(gateD(g, f)) * (f === FLOORS ? BOSS_REC : 1));
 const deepRec = (n) => Math.round(recPower(deepD(n)) * (n % 5 === 0 ? BOSS_REC : 1));
 const trainRec = (L) => Math.round(recPower(L.d) * BOSS_REC);

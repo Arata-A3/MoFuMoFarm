@@ -142,14 +142,14 @@ const ARENA = [
     { name: '二部', d: 25, open: 5, fighters: [['毒針のサソリ丸', 'bug', 'earth', 'poison'], ['ひとつ目のギョロ', 'eye', 'light', 'glare'], ['影踏みのクロ', 'ghost', 'dark', 'phase'], ['大蛇のウワバミ', 'serpent', 'water', 'bind']] },
     { name: '一部', d: 35, open: 7, fighters: [['鉄壁のガンテツ', 'golem', 'fire', 'harden'], ['疾風のハヤテ', 'bird', 'wind', 'double'], ['軍曹ストーン', 'knight', 'light', 'rally'], ['火吹きのドラ', 'dragon', 'fire', 'burn']] },
     { name: '選抜', d: 45, open: 9, fighters: [['千の目のセンリ', 'eye', 'dark', 'glare'], ['幽鬼のシズカ', 'ghost', 'water', 'phase'], ['不死身のゼリー', 'blob', 'light', 'regen'], ['銀狼のフェン', 'beast', 'wind', 'swift']] },
-    { name: '王座戦', d: 55, open: 11, fighters: [['雷鳥のイカヅチ', 'bird', 'wind', 'double'], ['大百足のムカデ王', 'bug', 'dark', 'poison'], ['白騎士アルバ', 'knight', 'light', 'rally'], ['王者リュウゼツ', 'dragon', 'dark', 'burn']] },
+    { name: '王座戦', d: 55, open: 11, rec: 3.8, fighters: [['雷鳥のイカヅチ', 'bird', 'wind', 'double'], ['大百足のムカデ王', 'bug', 'dark', 'poison'], ['白騎士アルバ', 'knight', 'light', 'rally'], ['王者リュウゼツ', 'dragon', 'dark', 'burn']] },
 ];
 const ARENA_HP = 2;    // 選手の体力。ふつうの敵の何倍か
 const ARENA_ATK = 1.2;
 const ARENA_YEN = 3;   // 勝ち抜いたときの円と経験の倍率
 const ARENA_CHARM = 0.15;
 // 目安の戦力。同じ深さのふつうの階の何倍か。オートで戦わせた試算に合わせた
-const ARENA_REC = 2.6;  // 闘技場。選手 4 人と続けて戦い、体力が戻らない
+const ARENA_REC = 2.6;  // 闘技場。選手 4 人と続けて戦い、体力が戻らない。王座戦は強い選手がそろうので、ARENA の rec で別に決める
 const BOSS_REC = 2.3;   // 主の出る階。ゲートと深層の主の階、修行場
 const arenaReward = (k) => ({ yen: stageYen(ARENA[k - 1].d) * 20, whet: k + 1, awk: k + 1 });
 
